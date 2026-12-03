@@ -1,5 +1,6 @@
 export const SITE = {
     id: 'blank',
+    colorful: true,
     storageKey: 'xmas_tree_blank_v3',
     letterFallbackTo: '致你：',
     letterDockComplete: '💌 祝福 (7/7 ✨)',

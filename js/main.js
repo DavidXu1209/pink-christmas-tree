@@ -124,7 +124,7 @@ controls.minPolarAngle = Math.PI * 0.24;
 // --- Instantiate All Subsystems ---
 const audio = new RomanticAudioEngine();
 const nightSky = new RomanticNightSky(scene);
-const tree = new PinkParticleChristmasTree(scene, camera, audio);
+const tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
 const fireworks = new PinkFireworksSystem(scene, audio);
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
 
