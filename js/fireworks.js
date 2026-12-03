@@ -61,6 +61,14 @@ const SPARK_FRAG = /* glsl */ `
 `;
 
 // Rich Jewel Firework Palettes: [tipHighlight, mainPetal, innerTail, secondaryAccent]
+const DISNEY_PALETTES = [
+    [new THREE.Color('#fff6c8'), new THREE.Color('#fbbf24'), new THREE.Color('#b45309'), new THREE.Color('#fffbeb')],
+    [new THREE.Color('#ffffff'), new THREE.Color('#e2e8f0'), new THREE.Color('#94a3b8'), new THREE.Color('#fde68a')],
+    [new THREE.Color('#dbeafe'), new THREE.Color('#2563eb'), new THREE.Color('#1e3a8a'), new THREE.Color('#93c5fd')],
+    [new THREE.Color('#fecaca'), new THREE.Color('#dc2626'), new THREE.Color('#7f1d1d'), new THREE.Color('#fde68a')],
+    [new THREE.Color('#d1fae5'), new THREE.Color('#059669'), new THREE.Color('#064e3b'), new THREE.Color('#fde68a')]
+];
+
 const PALETTES = [
     // 0: Iconic Nordic Periwinkle-Violet & Lavender-Ice Chrysanthemum (Reference Homage!)
     [new THREE.Color('#e9d5ff'), new THREE.Color('#a855f7'), new THREE.Color('#6366f1'), new THREE.Color('#67e8f9')],
@@ -243,6 +251,98 @@ export class PinkFireworksSystem {
         }
     }
 
+    // Six beads per spoke so a Disney willow stays inside the spark budget.
+    _spawnLightSpoke(x, y, z, dx, dy, dz, maxSpeed, cTip, cMid, cTail, sizeScale, baseLife, gravity, drag = 0.978) {
+        const BEADS = 6;
+        const cStart = new THREE.Color();
+        const cEnd = new THREE.Color();
+        for (let b = 0; b < BEADS; b++) {
+            const frac = b / (BEADS - 1);
+            const velScale = 1.0 - frac * 0.62;
+            if (frac < 0.3) {
+                cStart.copy(cTip).lerp(cMid, frac / 0.3);
+                cEnd.copy(cMid);
+            } else {
+                cStart.copy(cMid).lerp(cTail, (frac - 0.3) / 0.7);
+                cEnd.copy(cTail);
+            }
+            this._spawnSpark(
+                x, y, z,
+                dx * maxSpeed * velScale,
+                dy * maxSpeed * velScale,
+                dz * maxSpeed * velScale,
+                cStart, cEnd,
+                (1.55 - frac * 0.7) * sizeScale,
+                baseLife * (1.0 - frac * 0.1),
+                drag, gravity,
+                b === 0 ? 0.55 + Math.random() * 0.4 : 0.15,
+                1.0 - frac * 0.35
+            );
+        }
+    }
+
+    _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
+        const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+        const gravity = palm ? 8.2 : 7.0;
+        const life = palm ? 2.8 : 3.15;
+        for (let i = 0; i < spokes; i++) {
+            let dx, dy, dz;
+            if (palm) {
+                const ph = (i / spokes) * 1.15;
+                const th = i * 2.399963;
+                dx = Math.sin(ph) * Math.cos(th);
+                dy = Math.cos(ph);
+                dz = Math.sin(ph) * Math.sin(th);
+            } else {
+                const u = (i + 0.5) / spokes;
+                const ph = Math.acos(1 - 2 * u);
+                const th = i * 2.399963;
+                dx = Math.sin(ph) * Math.cos(th);
+                dy = Math.cos(ph);
+                dz = Math.sin(ph) * Math.sin(th);
+            }
+            this._spawnLightSpoke(
+                x, y, z, dx, dy, dz,
+                (palm ? 12.4 : 11.2) * scale,
+                palette[0], palette[1], palette[2],
+                scale, life, gravity, 0.982
+            );
+        }
+        if (!palm) {
+            for (let g = 0; g < 36; g++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 1.6 + Math.random() * 2.4;
+                this._spawnSpark(
+                    x, y, z,
+                    Math.cos(ang) * spd,
+                    (Math.random() - 0.2) * spd,
+                    Math.sin(ang) * spd * 0.6,
+                    palette[0], palette[2],
+                    1.1 * scale, 3.4,
+                    0.99, 5.2, 0.8, 0.7
+                );
+            }
+        }
+    }
+
+    _spawnDisneyPeony(x, y, z, scale, palette) {
+        const spokes = Math.floor(70 * Math.min(scale, 1.3));
+        for (let i = 0; i < spokes; i++) {
+            const u = (i + 0.5) / spokes;
+            const ph = Math.acos(1 - 2 * u);
+            const th = i * 2.399963;
+            this._spawnLightSpoke(
+                x, y, z,
+                Math.sin(ph) * Math.cos(th),
+                Math.cos(ph),
+                Math.sin(ph) * Math.sin(th),
+                12.2 * scale,
+                palette[0], palette[1], palette[2],
+                scale, 2.6, 1.35, 0.968
+            );
+        }
+    }
+
     launchRocket({
         startX = (Math.random() - 0.5) * 44,
         startY = -13.5,
@@ -253,12 +353,14 @@ export class PinkFireworksSystem {
         type = 'PEONY',
         scale = 1.0,
         paletteIdx = Math.floor(Math.random() * PALETTES.length),
-        silent = false
+        silent = false,
+        duration = null
     } = {}) {
         const tx = targetX !== null ? targetX : startX + (Math.random() - 0.5) * 4.5;
         const tz = targetZ !== null ? targetZ : startZ;
-        const flightDuration = 0.80 + Math.random() * 0.24;
-        const pal = PALETTES[paletteIdx % PALETTES.length];
+        const flightDuration = duration != null ? duration : (0.80 + Math.random() * 0.24);
+        const table = this.style === 'disney' ? DISNEY_PALETTES : PALETTES;
+        const pal = table[paletteIdx % table.length];
 
         this.rockets.push({
             sx: startX, sy: startY, sz: startZ,
@@ -279,6 +381,18 @@ export class PinkFireworksSystem {
     }
 
     triggerGrandVolley() {
+        if (this.style === 'disney') {
+            const plan = [
+                { delay: 0.00, startX: 0, targetX: 0, targetY: 16.8, startZ: -20, type: 'WILLOW', scale: 1.40, paletteIdx: 0, duration: 0.70 },
+                { delay: 0.08, startX: -16, targetX: -15, targetY: 13.6, startZ: -21, type: 'PEONY', scale: 1.28, paletteIdx: 2, duration: 0.70 },
+                { delay: 0.12, startX: 16, targetX: 15, targetY: 13.9, startZ: -21, type: 'PEONY', scale: 1.28, paletteIdx: 3, duration: 0.70 },
+                { delay: 0.22, startX: -22, targetX: -20, targetY: 18.2, startZ: -23, type: 'PALM', scale: 1.22, paletteIdx: 0, duration: 0.70 },
+                { delay: 0.26, startX: 22, targetX: 20, targetY: 18.4, startZ: -23, type: 'PALM', scale: 1.22, paletteIdx: 1, duration: 0.70 },
+                { delay: 0.34, startX: 0, targetX: 0, targetY: 19.6, startZ: -18, type: 'HEART', scale: 1.15, paletteIdx: 3, duration: 0.70 }
+            ];
+            plan.forEach(item => this.scheduledVolley.push({ timer: item.delay, opts: item }));
+            return;
+        }
         const plan = [
             // Right Periwinkle-Violet Chrysanthemum (Reference Homage!) + Left 360° Rainbow Chrysanthemum
             { delay: 0.00, startX:  18, targetX:  16.5, targetY: 11.2, startZ: -19, type: 'PEONY',   scale: 1.15, paletteIdx: 0 },
@@ -296,10 +410,19 @@ export class PinkFireworksSystem {
     launchInteractiveAt(x, y, z = -19, preferHeart = false) {
         const clampedY = Math.max(4, Math.min(22, y));
         const clampedX = Math.max(-32, Math.min(32, x));
-        const types = ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
-        const type = preferHeart
-            ? (Math.random() < 0.55 ? 'HEART' : types[Math.floor(Math.random() * types.length)])
-            : types[Math.floor(Math.random() * types.length)];
+        let type;
+        let paletteIdx;
+        if (this.style === 'disney') {
+            const roll = Math.random();
+            type = preferHeart ? 'HEART' : (roll < 0.42 ? 'WILLOW' : roll < 0.74 ? 'PEONY' : 'PALM');
+            paletteIdx = Math.floor(Math.random() * DISNEY_PALETTES.length);
+        } else {
+            const types = ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
+            type = preferHeart
+                ? (Math.random() < 0.55 ? 'HEART' : types[Math.floor(Math.random() * types.length)])
+                : types[Math.floor(Math.random() * types.length)];
+            paletteIdx = Math.floor(Math.random() * PALETTES.length);
+        }
 
         this.launchRocket({
             startX: clampedX * 0.78,
@@ -309,8 +432,8 @@ export class PinkFireworksSystem {
             targetY: clampedY,
             targetZ: z,
             type,
-            scale: 1.12,
-            paletteIdx: Math.floor(Math.random() * PALETTES.length)
+            scale: this.style === 'disney' ? 1.22 : 1.12,
+            paletteIdx
         });
     }
 
@@ -333,6 +456,15 @@ export class PinkFireworksSystem {
             slot.light.intensity = slot.peakIntensity;
             slot.age = 0;
             slot.life = 1.85;
+        }
+
+        if (this.style === 'disney' && (type === 'WILLOW' || type === 'PALM')) {
+            this._spawnDisneyCurtain(x, y, z, scale, palette, type === 'PALM');
+            return;
+        }
+        if (this.style === 'disney' && type === 'PEONY') {
+            this._spawnDisneyPeony(x, y, z, scale, palette);
+            return;
         }
 
         if (type === 'RAINBOW') {
@@ -458,7 +590,8 @@ export class PinkFireworksSystem {
                 const startX = side * (12.5 + Math.random() * 16.5);
                 const startZ = -19 - Math.random() * 12;
                 const targetY = 8.5 + Math.random() * 10.5;
-                const types = ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
+                const disney = this.style === 'disney';
+                const types = disney ? ['WILLOW', 'PEONY', 'PALM'] : ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
                 const type = types[Math.floor(Math.random() * types.length)];
                 this.launchRocket({
                     startX,
@@ -468,10 +601,11 @@ export class PinkFireworksSystem {
                     targetY,
                     targetZ: startZ,
                     type,
-                    scale: 0.92 + Math.random() * 0.26,
-                    paletteIdx: Math.floor(Math.random() * PALETTES.length),
+                    scale: disney ? (0.72 + Math.random() * 0.16) : (0.92 + Math.random() * 0.26),
+                    paletteIdx: Math.floor(Math.random() * (disney ? DISNEY_PALETTES.length : PALETTES.length)),
                     silent: this.ambientIntensity < 0.6
                 });
+                if (disney) this.ambientCooldown += 1.4;
             }
         }
 
@@ -487,8 +621,9 @@ export class PinkFireworksSystem {
             r.y = THREE.MathUtils.lerp(r.sy, r.ty, ease);
             r.z = THREE.MathUtils.lerp(r.sz, r.tz, ease);
 
-            for (let k = 0; k < 3; k++) {
-                const f = k / 3;
+            const trailCount = this.style === 'disney' ? 6 : 3;
+            for (let k = 0; k < trailCount; k++) {
+                const f = k / trailCount;
                 const sx = THREE.MathUtils.lerp(prevX, r.x, f);
                 const sy = THREE.MathUtils.lerp(prevY, r.y, f);
                 const sz = THREE.MathUtils.lerp(prevZ, r.z, f);
@@ -498,8 +633,8 @@ export class PinkFireworksSystem {
                     -1.4 - Math.random() * 1.2,
                     (Math.random() - 0.5) * 0.9,
                     trailGold, r.palette[1],
-                    1.25 * Math.max(0.75, r.scale),
-                    0.30 + Math.random() * 0.18,
+                    (this.style === 'disney' ? 1.65 : 1.25) * Math.max(0.75, r.scale),
+                    (this.style === 'disney' ? 0.52 : 0.30) + Math.random() * 0.18,
                     0.92, 2.0, 0.3, 0.85
                 );
             }

@@ -23657,6 +23657,7 @@
     `
     uniform float uTime;
     uniform float uReveal;
+    uniform float uSkyStyle;
     varying vec3 vWorldDir;
 
     float hash(vec2 p) {
@@ -23689,19 +23690,29 @@
         vec3 dir = normalize(vWorldDir);
 
         // 1. Calibrated Linear-Light Starry Winter Twilight
-        vec3 zenithCol  = vec3(0.012, 0.018, 0.062);
-        vec3 midSkyCol  = vec3(0.034, 0.020, 0.088);
-        vec3 horizonCol = vec3(0.105, 0.034, 0.088);
-        vec3 nadirCol   = vec3(0.028, 0.016, 0.058);
+        vec3 zenithColRom  = vec3(0.012, 0.018, 0.062);
+        vec3 midSkyColRom  = vec3(0.034, 0.020, 0.088);
+        vec3 horizonColRom = vec3(0.105, 0.034, 0.088);
+        vec3 nadirColRom   = vec3(0.028, 0.016, 0.058);
+        vec3 zenithColNat  = vec3(0.006, 0.012, 0.048);
+        vec3 midSkyColNat  = vec3(0.018, 0.034, 0.10);
+        vec3 horizonColNat = vec3(0.05, 0.075, 0.14);
+        vec3 nadirColNat   = vec3(0.012, 0.020, 0.045);
+        vec3 zenithCol  = mix(zenithColRom, zenithColNat, uSkyStyle);
+        vec3 midSkyCol  = mix(midSkyColRom, midSkyColNat, uSkyStyle);
+        vec3 horizonCol = mix(horizonColRom, horizonColNat, uSkyStyle);
+        vec3 nadirCol   = mix(nadirColRom, nadirColNat, uSkyStyle);
 
         vec3 sky = mix(horizonCol, midSkyCol, smoothstep(-0.02, 0.34, dir.y));
         sky = mix(sky, zenithCol, smoothstep(0.30, 0.88, dir.y));
         sky = mix(nadirCol, sky, smoothstep(-0.18, 0.01, dir.y));
 
-        // 2. Soft Milky-Way / Rose-Blue Nebula Clouds in upper sky
+        // 2. Soft Milky-Way / Nebula Clouds in upper sky
         vec2 nebUv = dir.xz / max(0.22, dir.y + 0.38);
         float neb = fbm(nebUv * 1.4 + vec2(uTime * 0.01, -uTime * 0.008));
-        vec3 nebCol = mix(vec3(0.025, 0.055, 0.12), vec3(0.11, 0.03, 0.085), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebColRom = mix(vec3(0.025, 0.055, 0.12), vec3(0.11, 0.03, 0.085), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebColNat = mix(vec3(0.018, 0.048, 0.11), vec3(0.04, 0.08, 0.16), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebCol = mix(nebColRom, nebColNat, uSkyStyle);
         sky += nebCol * pow(neb, 2.1) * smoothstep(-0.04, 0.50, dir.y) * 0.65 * uReveal;
 
         // 3. Sculpted Nordic Silk-Harp Aurora Curtains (pleated vertical light rays + sharp luminous lower hem!)
@@ -23726,12 +23737,19 @@
             vec3 colCyan   = vec3(0.06, 0.42, 0.44);
             vec3 colSakura = vec3(0.46, 0.10, 0.28);
             vec3 colViolet = vec3(0.24, 0.10, 0.45);
+            vec3 colEmerald = vec3(0.05, 0.52, 0.38);
+            vec3 colIce = vec3(0.12, 0.58, 0.72);
 
-            vec3 colA = mix(colCyan, colSakura, 0.5 + 0.5 * sin(ax * 2.2 + uTime * 0.14));
-            colA = mix(colA, colViolet, clamp(hA * 5.5, 0.0, 1.0) * 0.65);
+            vec3 colARom = mix(colCyan, colSakura, 0.5 + 0.5 * sin(ax * 2.2 + uTime * 0.14));
+            colARom = mix(colARom, colViolet, clamp(hA * 5.5, 0.0, 1.0) * 0.65);
+            vec3 colANat = mix(colEmerald, colIce, 0.5 + 0.5 * sin(ax * 2.0 + uTime * 0.12));
+            colANat = mix(colANat, colViolet * vec3(0.85, 0.95, 1.05), clamp(hA * 4.8, 0.0, 1.0) * 0.42);
+            vec3 colA = mix(colARom, colANat, uSkyStyle);
 
+            vec3 auroraBRom = mix(colViolet, colCyan, 0.48);
+            vec3 auroraBNat = mix(colViolet * 0.9, colIce, 0.55);
             vec3 aurora = colA * curtainA * harpShaftsA
-                        + mix(colViolet, colCyan, 0.48) * curtainB * harpShaftsB * 0.68;
+                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * 0.68;
 
             sky += aurora * auroraMask * 0.78 * uReveal;
         }
@@ -23746,18 +23764,24 @@
         nearRidge *= centerClear;
 
         float farMask = smoothstep(farPeak + 0.006, farPeak - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
-        vec3 farMtnCol = mix(vec3(0.042, 0.022, 0.082), vec3(0.085, 0.038, 0.115), smoothstep(-0.01, farPeak, dir.y));
-        sky = mix(sky, farMtnCol, farMask * 0.65 * uReveal);
+        vec3 farMtnColRom = mix(vec3(0.042, 0.022, 0.082), vec3(0.085, 0.038, 0.115), smoothstep(-0.01, farPeak, dir.y));
+        vec3 farMtnColNat = mix(vec3(0.028, 0.034, 0.072), vec3(0.055, 0.072, 0.12), smoothstep(-0.01, farPeak, dir.y));
+        sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * 0.65 * uReveal);
 
         float nearMask = smoothstep(nearRidge + 0.004, nearRidge - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
-        vec3 nearMtnCol = mix(vec3(0.032, 0.016, 0.065), vec3(0.062, 0.026, 0.090), smoothstep(-0.02, nearRidge, dir.y));
-        sky = mix(sky, nearMtnCol, nearMask * 0.72 * uReveal);
+        vec3 nearMtnColRom = mix(vec3(0.032, 0.016, 0.065), vec3(0.062, 0.026, 0.090), smoothstep(-0.02, nearRidge, dir.y));
+        vec3 nearMtnColNat = mix(vec3(0.022, 0.028, 0.058), vec3(0.048, 0.058, 0.095), smoothstep(-0.02, nearRidge, dir.y));
+        sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * 0.72 * uReveal);
 
         float horizonMist = exp(-pow((dir.y + 0.005) * 14.0, 2.0));
-        sky = mix(sky, vec3(0.095, 0.034, 0.088) * mix(0.5, 1.0, uReveal), horizonMist * 0.62);
+        vec3 mistRom = vec3(0.095, 0.034, 0.088);
+        vec3 mistNat = vec3(0.048, 0.062, 0.11);
+        sky = mix(sky, mix(mistRom, mistNat, uSkyStyle) * mix(0.5, 1.0, uReveal), horizonMist * 0.62);
 
         float treeBackGlow = exp(-pow(dir.x * 2.4, 2.0)) * exp(-pow((dir.y - 0.05) * 4.8, 2.0)) * step(0.0, -dir.z);
-        sky += vec3(0.075, 0.018, 0.052) * treeBackGlow * uReveal;
+        vec3 glowRom = vec3(0.075, 0.018, 0.052);
+        vec3 glowNat = vec3(0.028, 0.042, 0.075);
+        sky += mix(glowRom, glowNat, uSkyStyle) * treeBackGlow * uReveal;
 
         sky *= mix(0.48, 1.0, uReveal);
         gl_FragColor = vec4(sky, 1.0);
@@ -23811,8 +23835,9 @@
 `
   );
   var RomanticNightSky = class {
-    constructor(scene2) {
+    constructor(scene2, options = {}) {
       this.scene = scene2;
+      this.skyStyle = options.skyPalette === "natural" ? 1 : 0;
       this.group = new Group();
       this.scene.add(this.group);
       this.meteorCooldown = 3;
@@ -23834,7 +23859,8 @@
         fragmentShader: SKY_DOME_FRAG,
         uniforms: {
           uTime: { value: 0 },
-          uReveal: { value: 0.42 }
+          uReveal: { value: 0.42 },
+          uSkyStyle: { value: this.skyStyle }
         },
         side: BackSide,
         depthWrite: false
@@ -24427,6 +24453,13 @@
     }
 `
   );
+  var DISNEY_PALETTES = [
+    [new Color("#fff6c8"), new Color("#fbbf24"), new Color("#b45309"), new Color("#fffbeb")],
+    [new Color("#ffffff"), new Color("#e2e8f0"), new Color("#94a3b8"), new Color("#fde68a")],
+    [new Color("#dbeafe"), new Color("#2563eb"), new Color("#1e3a8a"), new Color("#93c5fd")],
+    [new Color("#fecaca"), new Color("#dc2626"), new Color("#7f1d1d"), new Color("#fde68a")],
+    [new Color("#d1fae5"), new Color("#059669"), new Color("#064e3b"), new Color("#fde68a")]
+  ];
   var PALETTES = [
     // 0: Iconic Nordic Periwinkle-Violet & Lavender-Ice Chrysanthemum (Reference Homage!)
     [new Color("#e9d5ff"), new Color("#a855f7"), new Color("#6366f1"), new Color("#67e8f9")],
@@ -24442,9 +24475,10 @@
     [new Color("#ffe4e6"), new Color("#ff3d8b"), new Color("#db2777"), new Color("#fde68a")]
   ];
   var PinkFireworksSystem = class {
-    constructor(scene2, audioEngine = null) {
+    constructor(scene2, audioEngine = null, options = {}) {
       this.scene = scene2;
       this.audio = audioEngine;
+      this.style = options.style || "classic";
       this.rockets = [];
       this.scheduledVolley = [];
       this.ambientEnabled = false;
@@ -24595,6 +24629,123 @@
         );
       }
     }
+    // Six beads per spoke so a Disney willow stays inside the spark budget.
+    _spawnLightSpoke(x, y, z, dx, dy, dz, maxSpeed, cTip, cMid, cTail, sizeScale, baseLife, gravity, drag = 0.978) {
+      const BEADS = 6;
+      const cStart = new Color();
+      const cEnd = new Color();
+      for (let b = 0; b < BEADS; b++) {
+        const frac = b / (BEADS - 1);
+        const velScale = 1 - frac * 0.62;
+        if (frac < 0.3) {
+          cStart.copy(cTip).lerp(cMid, frac / 0.3);
+          cEnd.copy(cMid);
+        } else {
+          cStart.copy(cMid).lerp(cTail, (frac - 0.3) / 0.7);
+          cEnd.copy(cTail);
+        }
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          dx * maxSpeed * velScale,
+          dy * maxSpeed * velScale,
+          dz * maxSpeed * velScale,
+          cStart,
+          cEnd,
+          (1.55 - frac * 0.7) * sizeScale,
+          baseLife * (1 - frac * 0.1),
+          drag,
+          gravity,
+          b === 0 ? 0.55 + Math.random() * 0.4 : 0.15,
+          1 - frac * 0.35
+        );
+      }
+    }
+    _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
+      const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+      const gravity = palm ? 8.2 : 7;
+      const life = palm ? 2.8 : 3.15;
+      for (let i = 0; i < spokes; i++) {
+        let dx, dy, dz;
+        if (palm) {
+          const ph = i / spokes * 1.15;
+          const th = i * 2.399963;
+          dx = Math.sin(ph) * Math.cos(th);
+          dy = Math.cos(ph);
+          dz = Math.sin(ph) * Math.sin(th);
+        } else {
+          const u = (i + 0.5) / spokes;
+          const ph = Math.acos(1 - 2 * u);
+          const th = i * 2.399963;
+          dx = Math.sin(ph) * Math.cos(th);
+          dy = Math.cos(ph);
+          dz = Math.sin(ph) * Math.sin(th);
+        }
+        this._spawnLightSpoke(
+          x,
+          y,
+          z,
+          dx,
+          dy,
+          dz,
+          (palm ? 12.4 : 11.2) * scale,
+          palette[0],
+          palette[1],
+          palette[2],
+          scale,
+          life,
+          gravity,
+          0.982
+        );
+      }
+      if (!palm) {
+        for (let g = 0; g < 36; g++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.6 + Math.random() * 2.4;
+          this._spawnSpark(
+            x,
+            y,
+            z,
+            Math.cos(ang) * spd,
+            (Math.random() - 0.2) * spd,
+            Math.sin(ang) * spd * 0.6,
+            palette[0],
+            palette[2],
+            1.1 * scale,
+            3.4,
+            0.99,
+            5.2,
+            0.8,
+            0.7
+          );
+        }
+      }
+    }
+    _spawnDisneyPeony(x, y, z, scale, palette) {
+      const spokes = Math.floor(70 * Math.min(scale, 1.3));
+      for (let i = 0; i < spokes; i++) {
+        const u = (i + 0.5) / spokes;
+        const ph = Math.acos(1 - 2 * u);
+        const th = i * 2.399963;
+        this._spawnLightSpoke(
+          x,
+          y,
+          z,
+          Math.sin(ph) * Math.cos(th),
+          Math.cos(ph),
+          Math.sin(ph) * Math.sin(th),
+          12.2 * scale,
+          palette[0],
+          palette[1],
+          palette[2],
+          scale,
+          2.6,
+          1.35,
+          0.968
+        );
+      }
+    }
     launchRocket({
       startX = (Math.random() - 0.5) * 44,
       startY = -13.5,
@@ -24605,12 +24756,14 @@
       type = "PEONY",
       scale = 1,
       paletteIdx = Math.floor(Math.random() * PALETTES.length),
-      silent = false
+      silent = false,
+      duration = null
     } = {}) {
       const tx = targetX !== null ? targetX : startX + (Math.random() - 0.5) * 4.5;
       const tz = targetZ !== null ? targetZ : startZ;
-      const flightDuration = 0.8 + Math.random() * 0.24;
-      const pal = PALETTES[paletteIdx % PALETTES.length];
+      const flightDuration = duration != null ? duration : 0.8 + Math.random() * 0.24;
+      const table = this.style === "disney" ? DISNEY_PALETTES : PALETTES;
+      const pal = table[paletteIdx % table.length];
       this.rockets.push({
         sx: startX,
         sy: startY,
@@ -24634,6 +24787,18 @@
       }
     }
     triggerGrandVolley() {
+      if (this.style === "disney") {
+        const plan2 = [
+          { delay: 0, startX: 0, targetX: 0, targetY: 16.8, startZ: -20, type: "WILLOW", scale: 1.4, paletteIdx: 0, duration: 0.7 },
+          { delay: 0.08, startX: -16, targetX: -15, targetY: 13.6, startZ: -21, type: "PEONY", scale: 1.28, paletteIdx: 2, duration: 0.7 },
+          { delay: 0.12, startX: 16, targetX: 15, targetY: 13.9, startZ: -21, type: "PEONY", scale: 1.28, paletteIdx: 3, duration: 0.7 },
+          { delay: 0.22, startX: -22, targetX: -20, targetY: 18.2, startZ: -23, type: "PALM", scale: 1.22, paletteIdx: 0, duration: 0.7 },
+          { delay: 0.26, startX: 22, targetX: 20, targetY: 18.4, startZ: -23, type: "PALM", scale: 1.22, paletteIdx: 1, duration: 0.7 },
+          { delay: 0.34, startX: 0, targetX: 0, targetY: 19.6, startZ: -18, type: "HEART", scale: 1.15, paletteIdx: 3, duration: 0.7 }
+        ];
+        plan2.forEach((item) => this.scheduledVolley.push({ timer: item.delay, opts: item }));
+        return;
+      }
       const plan = [
         // Right Periwinkle-Violet Chrysanthemum (Reference Homage!) + Left 360° Rainbow Chrysanthemum
         { delay: 0, startX: 18, targetX: 16.5, targetY: 11.2, startZ: -19, type: "PEONY", scale: 1.15, paletteIdx: 0 },
@@ -24650,8 +24815,17 @@
     launchInteractiveAt(x, y, z = -19, preferHeart = false) {
       const clampedY = Math.max(4, Math.min(22, y));
       const clampedX = Math.max(-32, Math.min(32, x));
-      const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
-      const type = preferHeart ? Math.random() < 0.55 ? "HEART" : types[Math.floor(Math.random() * types.length)] : types[Math.floor(Math.random() * types.length)];
+      let type;
+      let paletteIdx;
+      if (this.style === "disney") {
+        const roll = Math.random();
+        type = preferHeart ? "HEART" : roll < 0.42 ? "WILLOW" : roll < 0.74 ? "PEONY" : "PALM";
+        paletteIdx = Math.floor(Math.random() * DISNEY_PALETTES.length);
+      } else {
+        const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
+        type = preferHeart ? Math.random() < 0.55 ? "HEART" : types[Math.floor(Math.random() * types.length)] : types[Math.floor(Math.random() * types.length)];
+        paletteIdx = Math.floor(Math.random() * PALETTES.length);
+      }
       this.launchRocket({
         startX: clampedX * 0.78,
         startY: -13.5,
@@ -24660,8 +24834,8 @@
         targetY: clampedY,
         targetZ: z,
         type,
-        scale: 1.12,
-        paletteIdx: Math.floor(Math.random() * PALETTES.length)
+        scale: this.style === "disney" ? 1.22 : 1.12,
+        paletteIdx
       });
     }
     _explodeRocket(r) {
@@ -24680,6 +24854,14 @@
         slot.light.intensity = slot.peakIntensity;
         slot.age = 0;
         slot.life = 1.85;
+      }
+      if (this.style === "disney" && (type === "WILLOW" || type === "PALM")) {
+        this._spawnDisneyCurtain(x, y, z, scale, palette, type === "PALM");
+        return;
+      }
+      if (this.style === "disney" && type === "PEONY") {
+        this._spawnDisneyPeony(x, y, z, scale, palette);
+        return;
       }
       if (type === "RAINBOW") {
         const spokes = Math.floor(150 * scale);
@@ -24830,7 +25012,8 @@
           const startX = side * (12.5 + Math.random() * 16.5);
           const startZ = -19 - Math.random() * 12;
           const targetY = 8.5 + Math.random() * 10.5;
-          const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
+          const disney = this.style === "disney";
+          const types = disney ? ["WILLOW", "PEONY", "PALM"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
           const type = types[Math.floor(Math.random() * types.length)];
           this.launchRocket({
             startX,
@@ -24840,10 +25023,11 @@
             targetY,
             targetZ: startZ,
             type,
-            scale: 0.92 + Math.random() * 0.26,
-            paletteIdx: Math.floor(Math.random() * PALETTES.length),
+            scale: disney ? 0.72 + Math.random() * 0.16 : 0.92 + Math.random() * 0.26,
+            paletteIdx: Math.floor(Math.random() * (disney ? DISNEY_PALETTES.length : PALETTES.length)),
             silent: this.ambientIntensity < 0.6
           });
+          if (disney) this.ambientCooldown += 1.4;
         }
       }
       const trailGold = new Color("#fde68a");
@@ -24856,8 +25040,9 @@
         r.x = MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * 8 + r.wobbleSeed) * 0.28 * (1 - p);
         r.y = MathUtils.lerp(r.sy, r.ty, ease);
         r.z = MathUtils.lerp(r.sz, r.tz, ease);
-        for (let k = 0; k < 3; k++) {
-          const f = k / 3;
+        const trailCount = this.style === "disney" ? 6 : 3;
+        for (let k = 0; k < trailCount; k++) {
+          const f = k / trailCount;
           const sx = MathUtils.lerp(prevX, r.x, f);
           const sy = MathUtils.lerp(prevY, r.y, f);
           const sz = MathUtils.lerp(prevZ, r.z, f);
@@ -24870,8 +25055,8 @@
             (Math.random() - 0.5) * 0.9,
             trailGold,
             r.palette[1],
-            1.25 * Math.max(0.75, r.scale),
-            0.3 + Math.random() * 0.18,
+            (this.style === "disney" ? 1.65 : 1.25) * Math.max(0.75, r.scale),
+            (this.style === "disney" ? 0.52 : 0.3) + Math.random() * 0.18,
             0.92,
             2,
             0.3,
@@ -25460,6 +25645,14 @@
       tintC: new Color("#ffd166"),
       tintD: new Color("#a78bfa"),
       bloom: 0.28
+    },
+    evergreen: {
+      name: "\u7FE0\u7EFF\u5723\u8BDE\u5F69\u9970",
+      tintA: new Color("#2d8f4e"),
+      tintB: new Color("#4ade80"),
+      tintC: new Color("#166534"),
+      tintD: new Color("#14532d"),
+      bloom: 0.28
     }
   };
   var TREE_VERT = (
@@ -25740,6 +25933,7 @@
     uniform vec3 uTintC;
     uniform vec3 uTintD;
     uniform float uColorful;
+    uniform float uEvergreen;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
@@ -25779,6 +25973,12 @@
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
             col = mix(col, bandCol * 0.70, 0.50);
+        } else if (uEvergreen > 0.5) {
+            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
+            vec3 pineBand = uTintB * 0.55 + uTintA * 0.35;
+            vec3 shadowBand = uTintD * 0.75 + uTintC * 0.15;
+            col = mix(col, mix(shadowBand, pineBand, tierShade), 0.32);
+            col = mix(col, uTintC * 0.35, smoothstep(0.70, 0.98, hNorm) * 0.28);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -25893,6 +26093,7 @@
       this.camera = camera2;
       this.audio = audioEngine;
       this.colorful = !!(options && options.colorful);
+      this.evergreen = !!(options && options.evergreen);
       this.rootGroup = new Group();
       this.scene.add(this.rootGroup);
       this.decorGroup = new Group();
@@ -25944,7 +26145,7 @@
         pos.setZ(i, Math.sin(ang) * targetR);
       }
       geo.computeVertexNormals();
-      const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
+      const defaultTheme = this.evergreen ? PINK_THEMES.evergreen : this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
       this.pineCoreMat = new ShaderMaterial({
         vertexShader: PINE_CORE_VERT,
         fragmentShader: PINE_CORE_FRAG,
@@ -25953,6 +26154,7 @@
           uTierFreq: { value: tierFreq },
           uTierPhase: { value: tierPhase },
           uColorful: { value: this.colorful ? 1 : 0 },
+          uEvergreen: { value: this.evergreen ? 1 : 0 },
           uTintA: { value: defaultTheme.tintA.clone() },
           uTintB: { value: defaultTheme.tintB.clone() },
           uTintC: { value: defaultTheme.tintC.clone() },
@@ -26218,6 +26420,39 @@
               accMix = 0.6;
             }
             baseSize = (0.7 + Math.random() * 0.26) * lowerPlushScale;
+          } else if (this.evergreen) {
+            const band = ((Math.floor((clusterA + 1) * 2) + Math.floor((clusterB + 1) * 1.8)) % 6 + 6) % 6;
+            if (tipFactor > 0.72 && (clusterA > 0.22 || clusterB > 0.28)) {
+              wA = 0.14;
+              wB = 0.58;
+              wC = 0.1;
+              wD = 0.18;
+              accCol = jewelLights[band];
+              accMix = 0.58;
+            } else if (tipFactor < 0.3) {
+              wA = 0.12;
+              wB = 0.42;
+              wC = 0.08;
+              wD = 0.38;
+              accMix = 0.18;
+            } else if (bough.wNorm > 0.78 && clusterA > 0.12) {
+              wA = 0.16;
+              wB = 0.48;
+              wC = 0.28;
+              wD = 0.08;
+              accCol = jewelLights[0];
+              accMix = 0.42;
+            } else {
+              wA = 0.1;
+              wB = 0.68;
+              wC = 0.06;
+              wD = 0.16;
+              if (clusterB > 0.35 && tipFactor > 0.45) {
+                accCol = jewelLights[(band + 2) % 6];
+                accMix = 0.38;
+              }
+            }
+            baseSize = (0.82 + Math.random() * 0.36) * lowerPlushScale;
           } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || bough.wNorm < 0.24 && clusterB > -0.05)) {
             wA = 0.22;
             wB = 0.5;
@@ -26337,7 +26572,7 @@
       geo.setAttribute("aAccentMix", new BufferAttribute(accentMixes, 1));
       geo.setAttribute("aProps", new BufferAttribute(props, 3));
       geo.boundingSphere = new Sphere(new Vector3(0, 0, 0), 90);
-      const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
+      const defaultTheme = this.evergreen ? PINK_THEMES.evergreen : this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
       this.treeMaterial = new ShaderMaterial({
         vertexShader: TREE_VERT,
         fragmentShader: TREE_FRAG,
@@ -29432,9 +29667,10 @@
   // js/main.js
   var container = document.getElementById("webgl-container");
   var wandCanvas = document.getElementById("calligraphy-canvas");
+  var naturalNightSky = SITE.skyPalette === "natural";
   var scene = new Scene();
-  scene.background = new Color(1117224);
-  scene.fog = new FogExp2(2036277, 32e-4);
+  scene.background = new Color(naturalNightSky ? 396056 : 1117224);
+  scene.fog = new FogExp2(naturalNightSky ? 660520 : 2036277, naturalNightSky ? 3e-3 : 32e-4);
   var camera = new PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 360);
   var renderer = new WebGLRenderer({
     antialias: true,
@@ -29449,9 +29685,9 @@
   var pmrem = new PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   pmrem.dispose();
-  var ambientLight = new AmbientLight(16771314, 0.62);
+  var ambientLight = new AmbientLight(naturalNightSky ? 13162736 : 16771314, naturalNightSky ? 0.48 : 0.62);
   scene.add(ambientLight);
-  var spotGold = new SpotLight(16765286, 460);
+  var spotGold = new SpotLight(naturalNightSky ? 16770216 : 16765286, naturalNightSky ? 400 : 460);
   spotGold.position.set(24, 34, 28);
   spotGold.angle = 0.58;
   spotGold.penumbra = 0.65;
@@ -29461,7 +29697,7 @@
   spotCyan.angle = 0.62;
   spotCyan.penumbra = 0.7;
   scene.add(spotCyan);
-  var spotSakura = new SpotLight(16731558, 320);
+  var spotSakura = new SpotLight(naturalNightSky ? 11064575 : 16731558, naturalNightSky ? 260 : 320);
   spotSakura.position.set(0, 16, 32);
   spotSakura.angle = 0.65;
   spotSakura.penumbra = 0.75;
@@ -29511,9 +29747,12 @@
   controls.maxPolarAngle = Math.PI * 0.6;
   controls.minPolarAngle = Math.PI * 0.24;
   var audio = new RomanticAudioEngine();
-  var nightSky = new RomanticNightSky(scene);
-  var tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
-  if (SITE.colorful) {
+  var nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette });
+  var tree = new PinkParticleChristmasTree(scene, camera, audio, {
+    colorful: !!SITE.colorful,
+    evergreen: !!SITE.evergreen
+  });
+  if (SITE.evergreen || SITE.colorful) {
     bloomPass.strength = 0.2;
     bloomPass.threshold = 0.7;
     tree.setGlowBoost(0.64);
@@ -29522,7 +29761,9 @@
     bloomPass.threshold = 0.66;
     tree.setGlowBoost(0.52);
   }
-  var fireworks = new PinkFireworksSystem(scene, audio);
+  var fireworks = new PinkFireworksSystem(scene, audio, {
+    style: SITE.colorful ? "classic" : "disney"
+  });
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
     scene,
