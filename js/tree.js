@@ -28,10 +28,10 @@ const WHORL_SPACING = (FOLIAGE_TOP_Y - FOLIAGE_BASE_Y) / (WHORLS - 1);
 export const PINK_THEMES = {
     symphony: {
         name: '梦幻樱粉流金 (默认)',
-        tintA: new THREE.Color('#ff1e7a'), // Rich Saturated Sakura-Rose (never bleaches to white!)
-        tintB: new THREE.Color('#ff6eb4'), // Soft Romantic Pastel Blush-Pink
+        tintA: new THREE.Color('#ff9ec6'), // Sakura pink, not rose-magenta
+        tintB: new THREE.Color('#ffd4e8'), // Light blush
         tintC: new THREE.Color('#ffb703'), // Warm Champagne-Gold accents
-        tintD: new THREE.Color('#4a0424'), // Deep Velvet Berry shadow (sculpts 8 pine tiers!)
+        tintD: new THREE.Color('#c47b96'), // Dusty pink shadow
         bloom: 0.45
     },
     aurora: {

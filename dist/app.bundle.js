@@ -25418,14 +25418,14 @@
   var PINK_THEMES = {
     symphony: {
       name: "\u68A6\u5E7B\u6A31\u7C89\u6D41\u91D1 (\u9ED8\u8BA4)",
-      tintA: new Color("#ff1e7a"),
-      // Rich Saturated Sakura-Rose (never bleaches to white!)
-      tintB: new Color("#ff6eb4"),
-      // Soft Romantic Pastel Blush-Pink
+      tintA: new Color("#ff9ec6"),
+      // Sakura pink, not rose-magenta
+      tintB: new Color("#ffd4e8"),
+      // Light blush
       tintC: new Color("#ffb703"),
       // Warm Champagne-Gold accents
-      tintD: new Color("#4a0424"),
-      // Deep Velvet Berry shadow (sculpts 8 pine tiers!)
+      tintD: new Color("#c47b96"),
+      // Dusty pink shadow
       bloom: 0.45
     },
     aurora: {
