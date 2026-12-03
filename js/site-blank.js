@@ -1,11 +1,11 @@
 export const SITE = {
     id: 'blank',
-    storageKey: 'xmas_tree_blank_v2',
+    storageKey: 'xmas_tree_blank_v3',
     letterFallbackTo: '致你：',
     letterDockComplete: '💌 祝福 (7/7 ✨)',
     stageCurtain: '圣诞星夜 · 轻触启封',
-    envelopeAll: '✨ 7/7 祝福收齐 · 愿你越来越瘦，也越来越美',
-    envelopeSome: '💌 七封给女孩子的好话 · 已拆阅 {count} / {total} 封（点树下礼盒继续拆）',
+    envelopeAll: '✨ 7 封都拆开了 · 圣诞快乐',
+    envelopeSome: '💌 树下有 7 封写给你的信 · 已拆阅 {count} / {total} 封（点礼盒继续拆）',
     finaleLine: '七封都是夸你的 · 越来越美呀',
     petLines: [
         ['你今天好好看喵~ ♡', '越来越美呀喵！', '笑起来最甜喵~'],
@@ -19,8 +19,8 @@ export const SITE = {
             seal: '✦',
             badge: 'NO.01 / 07 · 冬日星光主信笺',
             to: '致你：',
-            body: '这棵圣诞树把初雪、极光和粉金星光都拢到你面前。\n七只礼盒里没有客套话，只有想对每一个女孩子说的好话：愿你越来越好看，也越来越被温柔对待。\n圣诞快乐。愿这个冬天，镜子里的你一天比一天更亮。',
-            from: '—— 拆开树下的礼盒，七封都是说给你听的'
+            body: '这棵圣诞树，是特地送到你面前的。\n初雪、极光和粉金星光都拢在这里，树下还藏了七只小礼盒，里面的话都只写给你。\n愿你越来越好看，也越来越被温柔对待。圣诞快乐。这个冬天，希望镜子里的你一天比一天更亮。',
+            from: '—— 先看这一封，剩下的在树下的礼盒里'
         },
         {
             tab: '✨ 越来越美',
