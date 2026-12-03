@@ -2,7 +2,7 @@ export const SITE = {
     id: 'blank',
     colorful: true,
     bgmUrl: './assets/blank-carol.wav',
-    bgmTitle: '圣诞星夜',
+    bgmTitle: '铃儿响叮当',
     storageKey: 'xmas_tree_blank_v3',
     letterFallbackTo: '致你：',
     letterDockComplete: '💌 祝福 (7/7 ✨)',

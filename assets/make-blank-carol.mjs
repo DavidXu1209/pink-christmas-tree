@@ -1,64 +1,104 @@
 import fs from 'node:fs';
 
+// Original music-box performance of Jingle Bells.
+// The 1857 melody is in the public domain; this recording is generated here.
 const sampleRate = 22050;
-const duration = 36;
-const length = sampleRate * duration;
+const quarter = 0.46;
+const duration = 34;
+const length = Math.floor(sampleRate * duration);
 const mix = new Float32Array(length);
 
-function addBell(start, freq, amp, decay) {
-    const n = Math.floor(decay * 4 * sampleRate);
+function addBell(startSample, freq, amp, seconds) {
+    const n = Math.floor(seconds * sampleRate);
     for (let i = 0; i < n; i++) {
-        const idx = start + i;
-        if (idx >= length) break;
+        const idx = startSample + i;
+        if (idx < 0 || idx >= length) continue;
         const t = i / sampleRate;
-        const env = Math.exp(-t / decay);
+        const env = Math.exp(-t / (seconds * 0.42));
         mix[idx] += amp * env * (
             Math.sin(2 * Math.PI * freq * t)
-            + 0.18 * Math.sin(2 * Math.PI * freq * 2.01 * t) * Math.exp(-t / (decay * 0.35))
+            + 0.22 * Math.sin(2 * Math.PI * freq * 2 * t) * Math.exp(-t / (seconds * 0.22))
         );
     }
 }
 
-function addPad(start, freq, amp, seconds) {
+function addPad(startSample, freq, amp, seconds) {
     const n = Math.floor(seconds * sampleRate);
-    const attack = Math.floor(0.18 * sampleRate);
-    const release = Math.floor(0.35 * sampleRate);
+    const attack = Math.floor(0.06 * sampleRate);
+    const release = Math.floor(0.2 * sampleRate);
     for (let i = 0; i < n; i++) {
-        const idx = start + i;
+        const idx = startSample + i;
         if (idx >= length) break;
         const t = i / sampleRate;
         let env = 1;
         if (i < attack) env = i / attack;
-        else if (i > n - release) env = (n - i) / release;
+        else if (i > n - release) env = Math.max(0, (n - i) / release);
         mix[idx] += amp * env * Math.sin(2 * Math.PI * freq * t);
     }
 }
 
-const beat = sampleRate * 0.5;
-const notes = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77];
-const melody = [0, 2, 4, 2, 5, 4, 2, 1, 0, 4, 6, 4, 2, 5, 4, 0, 1, 2, 4, 5, 4, 2, 1, 0];
-const chords = [
-    [261.63, 329.63, 392.0],
-    [293.66, 369.99, 440.0],
-    [246.94, 311.13, 392.0],
-    [261.63, 329.63, 392.0]
-];
+const at = (beats) => Math.floor(beats * quarter * sampleRate);
+const E = 659.25;
+const F = 698.46;
+const G = 783.99;
+const C = 523.25;
+const D = 587.33;
 
-for (let bar = 0; bar < 6; bar++) {
-    const chord = chords[bar % chords.length];
-    const barStart = Math.floor(bar * 8 * beat);
-    chord.forEach((freq) => addPad(barStart, freq, 0.045, 4.05));
-    for (let step = 0; step < 8; step++) {
-        const degree = melody[(bar * 4 + Math.floor(step / 2)) % melody.length];
-        const freq = notes[degree] * (step % 4 === 3 ? 2 : 1);
-        addBell(barStart + Math.floor(step * beat), freq, step % 2 === 0 ? 0.16 : 0.09, 0.85);
-    }
+function note(beats, freq, dur, amp = 0.2) {
+    addBell(at(beats), freq, amp, dur * quarter * 1.35);
 }
+
+function chord(beats, freqs, seconds) {
+    freqs.forEach((freq) => addPad(at(beats), freq, 0.04, seconds));
+}
+
+function sleigh(beats) {
+    addBell(at(beats), 1567.98, 0.035, 0.07);
+    addBell(at(beats) + Math.floor(0.045 * sampleRate), 1975.53, 0.028, 0.06);
+}
+
+// Chorus, twice, so the tune is obvious on a loop.
+for (const origin of [0, 36]) {
+    chord(origin + 0, [261.63, 329.63, 392.0], 3.6);
+    chord(origin + 8, [261.63, 329.63, 392.0], 3.6);
+    chord(origin + 16, [174.61, 220.0, 261.63], 3.6);
+    chord(origin + 24, [196.0, 246.94, 293.66], 1.8);
+    chord(origin + 28, [196.0, 246.94, 392.0], 1.6);
+
+    note(origin + 0, E, 1);
+    note(origin + 1, E, 1, 0.16);
+    note(origin + 2, E, 2, 0.22);
+    note(origin + 4, E, 1);
+    note(origin + 5, E, 1, 0.16);
+    note(origin + 6, E, 2, 0.22);
+    note(origin + 8, E, 1);
+    note(origin + 9, G, 1, 0.18);
+    note(origin + 10, C, 1, 0.16);
+    note(origin + 11, D, 1, 0.16);
+    note(origin + 12, E, 4, 0.24);
+
+    note(origin + 16, F, 1, 0.18);
+    note(origin + 17, F, 1, 0.15);
+    note(origin + 18, F, 1, 0.15);
+    note(origin + 19, F, 1, 0.15);
+    note(origin + 20, F, 1, 0.18);
+    note(origin + 21, E, 1, 0.16);
+    note(origin + 22, E, 1, 0.14);
+    note(origin + 23, E, 1, 0.14);
+    note(origin + 24, E, 1, 0.16);
+    note(origin + 25, D, 1, 0.14);
+    note(origin + 26, D, 1, 0.14);
+    note(origin + 27, E, 1, 0.16);
+    note(origin + 28, D, 2, 0.2);
+    note(origin + 30, G, 2, 0.2);
+}
+
+for (let beat = 0; beat < 68; beat += 1) sleigh(beat);
 
 let peak = 0;
 for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(mix[i]));
-const gain = peak > 0 ? 0.72 / peak : 1;
-const fade = Math.floor(0.08 * sampleRate);
+const gain = peak > 0 ? 0.78 / peak : 1;
+const fade = Math.floor(0.04 * sampleRate);
 const pcm = Buffer.alloc(length * 2);
 for (let i = 0; i < length; i++) {
     let s = mix[i] * gain;

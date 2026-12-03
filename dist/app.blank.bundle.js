@@ -25459,7 +25459,7 @@
       tintB: new Color("#38bdf8"),
       tintC: new Color("#ffd166"),
       tintD: new Color("#a78bfa"),
-      bloom: 0.5
+      bloom: 0.28
     }
   };
   var TREE_VERT = (
@@ -25778,7 +25778,7 @@
             else if (spin < 0.66) bandCol = vec3(0.42, 0.26, 0.68);
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
-            col = mix(col, bandCol, 0.72);
+            col = mix(col, bandCol * 0.55, 0.34);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -26192,31 +26192,32 @@
           const clusterA = Math.sin(tx * 0.52 + ty * 0.38 + 0.7) * Math.cos(tz * 0.52 - ty * 0.34);
           const clusterB = Math.sin(tx * 0.44 - tz * 0.48 + ty * 0.29);
           if (this.colorful) {
-            const bands = [jewelLights[6], jewelLights[0], jewelLights[1], jewelLights[2], jewelLights[4], jewelLights[3]];
+            const dim = (color) => color.clone().multiplyScalar(0.48);
+            const bands = [6, 0, 1, 2, 4, 3].map((i2) => dim(jewelLights[i2]));
             const band = ((Math.floor((clusterA + 1) * 1.5) + Math.floor((clusterB + 1) * 1.5) * 3) % 6 + 6) % 6;
             if (tipFactor > 0.9 && nyOff > 0.05 && clusterB > 0.45) {
-              wA = 0.22;
-              wB = 0.34;
-              wC = 0.28;
-              wD = 0;
-              accCol = jewelLights[5];
-              accMix = 0.42;
+              wA = 0.28;
+              wB = 0.22;
+              wC = 0.18;
+              wD = 0.16;
+              accCol = dim(jewelLights[5]);
+              accMix = 0.22;
             } else if (tipFactor < 0.32) {
-              wA = 0.18;
-              wB = 0.14;
-              wC = 0.16;
-              wD = 0.52;
-              accCol = bands[band];
-              accMix = 0.48;
-            } else {
               wA = 0.16;
-              wB = 0.16;
-              wC = 0.22;
-              wD = 0.08;
+              wB = 0.12;
+              wC = 0.12;
+              wD = 0.6;
               accCol = bands[band];
-              accMix = 0.74;
+              accMix = 0.36;
+            } else {
+              wA = 0.22;
+              wB = 0.18;
+              wC = 0.16;
+              wD = 0.18;
+              accCol = bands[band];
+              accMix = 0.52;
             }
-            baseSize = (0.86 + Math.random() * 0.42) * lowerPlushScale;
+            baseSize = (0.58 + Math.random() * 0.22) * lowerPlushScale;
           } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || bough.wNorm < 0.24 && clusterB > -0.05)) {
             wA = 0.22;
             wB = 0.5;
@@ -27500,7 +27501,7 @@
     id: "blank",
     colorful: true,
     bgmUrl: "./assets/blank-carol.wav",
-    bgmTitle: "\u5723\u8BDE\u661F\u591C",
+    bgmTitle: "\u94C3\u513F\u54CD\u53EE\u5F53",
     storageKey: "xmas_tree_blank_v3",
     letterFallbackTo: "\u81F4\u4F60\uFF1A",
     letterDockComplete: "\u{1F48C} \u795D\u798F (7/7 \u2728)",
@@ -29513,6 +29514,11 @@
   var audio = new RomanticAudioEngine();
   var nightSky = new RomanticNightSky(scene);
   var tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
+  if (SITE.colorful) {
+    bloomPass.strength = 0.1;
+    bloomPass.threshold = 0.92;
+    tree.setGlowBoost(0.42);
+  }
   var fireworks = new PinkFireworksSystem(scene, audio);
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
