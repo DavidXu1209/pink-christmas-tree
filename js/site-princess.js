@@ -1,5 +1,7 @@
 export const SITE = {
     id: 'princess',
+    bgmUrl: './assets/blank-carol.wav',
+    bgmTitle: '铃儿响叮当',
     storageKey: 'xmas_tree_princess_v4',
     letterFallbackTo: '致 公主殿下：',
     letterDockComplete: '💌 祝福 (7/7 ♛)',

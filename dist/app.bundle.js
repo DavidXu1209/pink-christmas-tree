@@ -27499,6 +27499,8 @@
   // js/site-princess.js
   var SITE = {
     id: "princess",
+    bgmUrl: "./assets/blank-carol.wav",
+    bgmTitle: "\u94C3\u513F\u54CD\u53EE\u5F53",
     storageKey: "xmas_tree_princess_v4",
     letterFallbackTo: "\u81F4 \u516C\u4E3B\u6BBF\u4E0B\uFF1A",
     letterDockComplete: "\u{1F48C} \u795D\u798F (7/7 \u265B)",
