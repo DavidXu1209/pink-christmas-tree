@@ -22977,6 +22977,7 @@
       this.customTrackName = "";
       this.isDefaultSongActive = false;
       this.defaultSongTitle = "\u5446\u5446\u7834 - \u756A\u8304\u82B1";
+      this.defaultFetchUrl = "./assets/bgm-fanqiehua.mp3";
       this.defaultSongBlobUrl = null;
       this.audioElement = null;
       this.mediaSourceNode = null;
@@ -23098,8 +23099,9 @@
           this.defaultSongBlobUrl = URL.createObjectURL(blob);
           this.defaultSongTitle = bundled.title || "\u5446\u5446\u7834 - \u756A\u8304\u82B1";
         } else if (typeof window !== "undefined" && window.location.protocol !== "file:") {
-          const resp = await fetch("./assets/bgm-fanqiehua.mp3");
-          if (resp.ok) {
+          const resp = await fetch(this.defaultFetchUrl);
+          const type = (resp.headers.get("content-type") || "").toLowerCase();
+          if (resp.ok && !type.includes("text/html")) {
             const blob = await resp.blob();
             if (this.defaultSongBlobUrl) URL.revokeObjectURL(this.defaultSongBlobUrl);
             this.defaultSongBlobUrl = URL.createObjectURL(blob);
@@ -27497,6 +27499,8 @@
   var SITE = {
     id: "blank",
     colorful: true,
+    bgmUrl: "./assets/blank-carol.wav",
+    bgmTitle: "\u5723\u8BDE\u661F\u591C",
     storageKey: "xmas_tree_blank_v3",
     letterFallbackTo: "\u81F4\u4F60\uFF1A",
     letterDockComplete: "\u{1F48C} \u795D\u798F (7/7 \u2728)",
@@ -29824,10 +29828,14 @@
   function getActiveMusicBtnLabel(playing) {
     if (!playing) return "\u{1F507} \u97F3\u4E50\uFF1A\u9759\u97F3";
     if (audio.mode === "CUSTOM_FILE" && audio.isDefaultSongActive) {
-      return "\u{1F3B5} \u756A\u8304\u82B1\uFF1A\u64AD\u653E\u4E2D";
+      const title = audio.defaultSongTitle || "\u914D\u4E50";
+      const short = title.includes("\u756A\u8304\u82B1") ? "\u756A\u8304\u82B1" : title;
+      return `\u{1F3B5} ${short}\uFF1A\u64AD\u653E\u4E2D`;
     }
     return "\u{1F3B5} \u97F3\u4E50\uFF1A\u5F00\u542F";
   }
+  if (SITE.bgmUrl) audio.defaultFetchUrl = SITE.bgmUrl;
+  if (SITE.bgmTitle) audio.defaultSongTitle = SITE.bgmTitle;
   var bgmReadyPromise = audio.initDefaultTrack().then((loaded) => {
     if (loaded && musicSourceLabel) {
       musicSourceLabel.textContent = `\u{1F3B6} \u5F53\u524D\u914D\u4E50\uFF1A${audio.customTrackName}`;

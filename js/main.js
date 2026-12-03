@@ -493,10 +493,15 @@ if (new URLSearchParams(window.location.search).get('edit') === '1' && btnSettin
 function getActiveMusicBtnLabel(playing) {
     if (!playing) return '🔇 音乐：静音';
     if (audio.mode === 'CUSTOM_FILE' && audio.isDefaultSongActive) {
-        return '🎵 番茄花：播放中';
+        const title = audio.defaultSongTitle || '配乐';
+        const short = title.includes('番茄花') ? '番茄花' : title;
+        return `🎵 ${short}：播放中`;
     }
     return '🎵 音乐：开启';
 }
+
+if (SITE.bgmUrl) audio.defaultFetchUrl = SITE.bgmUrl;
+if (SITE.bgmTitle) audio.defaultSongTitle = SITE.bgmTitle;
 
 const bgmReadyPromise = audio.initDefaultTrack().then((loaded) => {
     if (loaded && musicSourceLabel) {

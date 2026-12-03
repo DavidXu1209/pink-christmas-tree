@@ -23,6 +23,7 @@ export class RomanticAudioEngine {
         this.customTrackName = '';
         this.isDefaultSongActive = false;
         this.defaultSongTitle = '呆呆破 - 番茄花';
+        this.defaultFetchUrl = './assets/bgm-fanqiehua.mp3';
         this.defaultSongBlobUrl = null;
         this.audioElement = null;
         this.mediaSourceNode = null;
@@ -157,8 +158,9 @@ export class RomanticAudioEngine {
                 this.defaultSongBlobUrl = URL.createObjectURL(blob);
                 this.defaultSongTitle = bundled.title || '呆呆破 - 番茄花';
             } else if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
-                const resp = await fetch('./assets/bgm-fanqiehua.mp3');
-                if (resp.ok) {
+                const resp = await fetch(this.defaultFetchUrl);
+                const type = (resp.headers.get('content-type') || '').toLowerCase();
+                if (resp.ok && !type.includes('text/html')) {
                     const blob = await resp.blob();
                     if (this.defaultSongBlobUrl) URL.revokeObjectURL(this.defaultSongBlobUrl);
                     this.defaultSongBlobUrl = URL.createObjectURL(blob);
