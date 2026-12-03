@@ -129,6 +129,10 @@ if (SITE.colorful) {
     bloomPass.strength = 0.20;
     bloomPass.threshold = 0.70;
     tree.setGlowBoost(0.64);
+} else {
+    bloomPass.strength = 0.24;
+    bloomPass.threshold = 0.66;
+    tree.setGlowBoost(0.52);
 }
 const fireworks = new PinkFireworksSystem(scene, audio);
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);

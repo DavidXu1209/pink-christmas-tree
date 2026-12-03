@@ -22977,6 +22977,7 @@
       this.customTrackName = "";
       this.isDefaultSongActive = false;
       this.defaultSongTitle = "\u5446\u5446\u7834 - \u756A\u8304\u82B1";
+      this.defaultFetchUrl = "./assets/bgm-fanqiehua.mp3";
       this.defaultSongBlobUrl = null;
       this.audioElement = null;
       this.mediaSourceNode = null;
@@ -23098,8 +23099,9 @@
           this.defaultSongBlobUrl = URL.createObjectURL(blob);
           this.defaultSongTitle = bundled.title || "\u5446\u5446\u7834 - \u756A\u8304\u82B1";
         } else if (typeof window !== "undefined" && window.location.protocol !== "file:") {
-          const resp = await fetch("./assets/bgm-fanqiehua.mp3");
-          if (resp.ok) {
+          const resp = await fetch(this.defaultFetchUrl);
+          const type = (resp.headers.get("content-type") || "").toLowerCase();
+          if (resp.ok && !type.includes("text/html")) {
             const blob = await resp.blob();
             if (this.defaultSongBlobUrl) URL.revokeObjectURL(this.defaultSongBlobUrl);
             this.defaultSongBlobUrl = URL.createObjectURL(blob);
@@ -25450,6 +25452,14 @@
       tintC: new Color("#fdba74"),
       tintD: new Color("#3b0764"),
       bloom: 0.46
+    },
+    festival: {
+      name: "\u7F24\u7EB7\u5F69\u706F",
+      tintA: new Color("#ff4d8d"),
+      tintB: new Color("#38bdf8"),
+      tintC: new Color("#ffd166"),
+      tintD: new Color("#a78bfa"),
+      bloom: 0.28
     }
   };
   var TREE_VERT = (
@@ -25729,6 +25739,7 @@
     uniform vec3 uTintB;
     uniform vec3 uTintC;
     uniform vec3 uTintD;
+    uniform float uColorful;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
@@ -25758,6 +25769,17 @@
         // Subtle vertical ombre: warm champagne-peach glow near Top Star, dreamy lavender-rose richness on wide lower skirt!
         col = mix(col, goldCrown, smoothstep(0.70, 0.98, hNorm) * 0.45);
         col = mix(col, frostSkirt, smoothstep(0.28, 0.0, hNorm) * (1.0 - facing) * 0.42);
+        if (uColorful > 0.5) {
+            float spin = fract(hNorm * 4.5 + vUv.x * 1.6);
+            vec3 bandCol = vec3(0.72, 0.22, 0.40);
+            if (spin < 0.16) bandCol = vec3(0.72, 0.22, 0.40);
+            else if (spin < 0.33) bandCol = vec3(0.78, 0.52, 0.16);
+            else if (spin < 0.50) bandCol = vec3(0.16, 0.42, 0.72);
+            else if (spin < 0.66) bandCol = vec3(0.42, 0.26, 0.68);
+            else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
+            else bandCol = vec3(0.78, 0.36, 0.24);
+            col = mix(col, bandCol * 0.70, 0.50);
+        }
         gl_FragColor = vec4(col, alpha);
     }
 `
@@ -25866,10 +25888,11 @@
 `
   );
   var PinkParticleChristmasTree = class {
-    constructor(scene2, camera2, audioEngine = null) {
+    constructor(scene2, camera2, audioEngine = null, options = {}) {
       this.scene = scene2;
       this.camera = camera2;
       this.audio = audioEngine;
+      this.colorful = !!(options && options.colorful);
       this.rootGroup = new Group();
       this.scene.add(this.rootGroup);
       this.decorGroup = new Group();
@@ -25921,7 +25944,7 @@
         pos.setZ(i, Math.sin(ang) * targetR);
       }
       geo.computeVertexNormals();
-      const defaultTheme = PINK_THEMES.symphony;
+      const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
       this.pineCoreMat = new ShaderMaterial({
         vertexShader: PINE_CORE_VERT,
         fragmentShader: PINE_CORE_FRAG,
@@ -25929,6 +25952,7 @@
           uOpacity: { value: 0 },
           uTierFreq: { value: tierFreq },
           uTierPhase: { value: tierPhase },
+          uColorful: { value: this.colorful ? 1 : 0 },
           uTintA: { value: defaultTheme.tintA.clone() },
           uTintB: { value: defaultTheme.tintB.clone() },
           uTintC: { value: defaultTheme.tintC.clone() },
@@ -26167,7 +26191,34 @@
           const tipFactor = Math.max(s, twigFrac * 0.85);
           const clusterA = Math.sin(tx * 0.52 + ty * 0.38 + 0.7) * Math.cos(tz * 0.52 - ty * 0.34);
           const clusterB = Math.sin(tx * 0.44 - tz * 0.48 + ty * 0.29);
-          if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || bough.wNorm < 0.24 && clusterB > -0.05)) {
+          if (this.colorful) {
+            const dim = (color) => color.clone().multiplyScalar(0.64);
+            const bands = [6, 0, 1, 2, 4, 3].map((i2) => dim(jewelLights[i2]));
+            const band = ((Math.floor((clusterA + 1) * 1.5) + Math.floor((clusterB + 1) * 1.5) * 3) % 6 + 6) % 6;
+            if (tipFactor > 0.9 && nyOff > 0.05 && clusterB > 0.45) {
+              wA = 0.28;
+              wB = 0.22;
+              wC = 0.18;
+              wD = 0.16;
+              accCol = dim(jewelLights[5]);
+              accMix = 0.32;
+            } else if (tipFactor < 0.32) {
+              wA = 0.16;
+              wB = 0.12;
+              wC = 0.12;
+              wD = 0.6;
+              accCol = bands[band];
+              accMix = 0.46;
+            } else {
+              wA = 0.22;
+              wB = 0.18;
+              wC = 0.16;
+              wD = 0.18;
+              accCol = bands[band];
+              accMix = 0.6;
+            }
+            baseSize = (0.7 + Math.random() * 0.26) * lowerPlushScale;
+          } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || bough.wNorm < 0.24 && clusterB > -0.05)) {
             wA = 0.22;
             wB = 0.5;
             wC = 0.28;
@@ -26286,7 +26337,7 @@
       geo.setAttribute("aAccentMix", new BufferAttribute(accentMixes, 1));
       geo.setAttribute("aProps", new BufferAttribute(props, 3));
       geo.boundingSphere = new Sphere(new Vector3(0, 0, 0), 90);
-      const defaultTheme = PINK_THEMES.symphony;
+      const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
       this.treeMaterial = new ShaderMaterial({
         vertexShader: TREE_VERT,
         fragmentShader: TREE_FRAG,
@@ -29459,7 +29510,16 @@
   controls.minPolarAngle = Math.PI * 0.24;
   var audio = new RomanticAudioEngine();
   var nightSky = new RomanticNightSky(scene);
-  var tree = new PinkParticleChristmasTree(scene, camera, audio);
+  var tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
+  if (SITE.colorful) {
+    bloomPass.strength = 0.2;
+    bloomPass.threshold = 0.7;
+    tree.setGlowBoost(0.64);
+  } else {
+    bloomPass.strength = 0.24;
+    bloomPass.threshold = 0.66;
+    tree.setGlowBoost(0.52);
+  }
   var fireworks = new PinkFireworksSystem(scene, audio);
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
@@ -29775,10 +29835,14 @@
   function getActiveMusicBtnLabel(playing) {
     if (!playing) return "\u{1F507} \u97F3\u4E50\uFF1A\u9759\u97F3";
     if (audio.mode === "CUSTOM_FILE" && audio.isDefaultSongActive) {
-      return "\u{1F3B5} \u756A\u8304\u82B1\uFF1A\u64AD\u653E\u4E2D";
+      const title = audio.defaultSongTitle || "\u914D\u4E50";
+      const short = title.includes("\u756A\u8304\u82B1") ? "\u756A\u8304\u82B1" : title;
+      return `\u{1F3B5} ${short}\uFF1A\u64AD\u653E\u4E2D`;
     }
     return "\u{1F3B5} \u97F3\u4E50\uFF1A\u5F00\u542F";
   }
+  if (SITE.bgmUrl) audio.defaultFetchUrl = SITE.bgmUrl;
+  if (SITE.bgmTitle) audio.defaultSongTitle = SITE.bgmTitle;
   var bgmReadyPromise = audio.initDefaultTrack().then((loaded) => {
     if (loaded && musicSourceLabel) {
       musicSourceLabel.textContent = `\u{1F3B6} \u5F53\u524D\u914D\u4E50\uFF1A${audio.customTrackName}`;
