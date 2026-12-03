@@ -21,15 +21,22 @@ function buildStandalone(htmlName, bundleRel, outName) {
 
     html = html.replace(/<script>\s*window\.__PINK_XMAS_SITE__[^<]*<\/script>\s*/i, '');
 
-    const scriptTag = /<script defer src="\.\/dist\/bgm-data\.js[^"]*"><\/script>\s*<script defer src="\.\/dist\/app(?:\.blank)?\.bundle\.js[^"]*"><\/script>/i;
-    if (!scriptTag.test(html)) {
+    const dualScripts = /<script defer src="\.\/dist\/bgm-data\.js[^"]*"><\/script>\s*<script defer src="\.\/dist\/app(?:\.blank)?\.bundle\.js[^"]*"><\/script>/i;
+    const appOnly = /<script defer src="\.\/dist\/app(?:\.blank)?\.bundle\.js[^"]*"><\/script>/i;
+
+    if (dualScripts.test(html)) {
+        html = html.replace(
+            dualScripts,
+            () => `${siteTag}<script>\n${safeScript(bgmJs)}\n</script>\n<script>\n${safeScript(appJs)}\n</script>`
+        );
+    } else if (appOnly.test(html)) {
+        html = html.replace(
+            appOnly,
+            () => `${siteTag}<script>\n${safeScript(appJs)}\n</script>`
+        );
+    } else {
         throw new Error(`Script tags not found in ${htmlName}`);
     }
-
-    html = html.replace(
-        scriptTag,
-        () => `${siteTag}<script>\n${safeScript(bgmJs)}\n</script>\n<script>\n${safeScript(appJs)}\n</script>`
-    );
 
     const outPath = path.join(__dirname, outName);
     fs.writeFileSync(outPath, html, 'utf8');
