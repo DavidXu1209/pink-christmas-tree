@@ -25778,7 +25778,7 @@
             else if (spin < 0.66) bandCol = vec3(0.42, 0.26, 0.68);
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
-            col = mix(col, bandCol * 0.55, 0.34);
+            col = mix(col, bandCol * 0.70, 0.50);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -26192,7 +26192,7 @@
           const clusterA = Math.sin(tx * 0.52 + ty * 0.38 + 0.7) * Math.cos(tz * 0.52 - ty * 0.34);
           const clusterB = Math.sin(tx * 0.44 - tz * 0.48 + ty * 0.29);
           if (this.colorful) {
-            const dim = (color) => color.clone().multiplyScalar(0.48);
+            const dim = (color) => color.clone().multiplyScalar(0.64);
             const bands = [6, 0, 1, 2, 4, 3].map((i2) => dim(jewelLights[i2]));
             const band = ((Math.floor((clusterA + 1) * 1.5) + Math.floor((clusterB + 1) * 1.5) * 3) % 6 + 6) % 6;
             if (tipFactor > 0.9 && nyOff > 0.05 && clusterB > 0.45) {
@@ -26201,23 +26201,23 @@
               wC = 0.18;
               wD = 0.16;
               accCol = dim(jewelLights[5]);
-              accMix = 0.22;
+              accMix = 0.32;
             } else if (tipFactor < 0.32) {
               wA = 0.16;
               wB = 0.12;
               wC = 0.12;
               wD = 0.6;
               accCol = bands[band];
-              accMix = 0.36;
+              accMix = 0.46;
             } else {
               wA = 0.22;
               wB = 0.18;
               wC = 0.16;
               wD = 0.18;
               accCol = bands[band];
-              accMix = 0.52;
+              accMix = 0.6;
             }
-            baseSize = (0.58 + Math.random() * 0.22) * lowerPlushScale;
+            baseSize = (0.7 + Math.random() * 0.26) * lowerPlushScale;
           } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || bough.wNorm < 0.24 && clusterB > -0.05)) {
             wA = 0.22;
             wB = 0.5;
@@ -29515,9 +29515,9 @@
   var nightSky = new RomanticNightSky(scene);
   var tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
   if (SITE.colorful) {
-    bloomPass.strength = 0.1;
-    bloomPass.threshold = 0.92;
-    tree.setGlowBoost(0.42);
+    bloomPass.strength = 0.2;
+    bloomPass.threshold = 0.7;
+    tree.setGlowBoost(0.64);
   }
   var fireworks = new PinkFireworksSystem(scene, audio);
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);

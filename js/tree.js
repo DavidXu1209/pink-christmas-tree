@@ -372,7 +372,7 @@ const PINE_CORE_FRAG = /* glsl */ `
             else if (spin < 0.66) bandCol = vec3(0.42, 0.26, 0.68);
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
-            col = mix(col, bandCol * 0.55, 0.34);
+            col = mix(col, bandCol * 0.70, 0.50);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -804,23 +804,23 @@ export class PinkParticleChristmasTree {
                 const clusterB = Math.sin(tx * 0.44 - tz * 0.48 + ty * 0.29);
 
                 if (this.colorful) {
-                    const dim = (color) => color.clone().multiplyScalar(0.48);
+                    const dim = (color) => color.clone().multiplyScalar(0.64);
                     const bands = [6, 0, 1, 2, 4, 3].map((i) => dim(jewelLights[i]));
                     const band = ((Math.floor((clusterA + 1) * 1.5) + Math.floor((clusterB + 1) * 1.5) * 3) % 6 + 6) % 6;
                     if (tipFactor > 0.9 && nyOff > 0.05 && clusterB > 0.45) {
                         wA = 0.28; wB = 0.22; wC = 0.18; wD = 0.16;
                         accCol = dim(jewelLights[5]);
-                        accMix = 0.22;
+                        accMix = 0.32;
                     } else if (tipFactor < 0.32) {
                         wA = 0.16; wB = 0.12; wC = 0.12; wD = 0.60;
                         accCol = bands[band];
-                        accMix = 0.36;
+                        accMix = 0.46;
                     } else {
                         wA = 0.22; wB = 0.18; wC = 0.16; wD = 0.18;
                         accCol = bands[band];
-                        accMix = 0.52;
+                        accMix = 0.60;
                     }
-                    baseSize = (0.58 + Math.random() * 0.22) * lowerPlushScale;
+                    baseSize = (0.70 + Math.random() * 0.26) * lowerPlushScale;
                 } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || (bough.wNorm < 0.24 && clusterB > -0.05))) {
                     // 1. Delicate Scalloped Winter Rime-Snow & Ice-Blue Frosted Tips (~11% crisp winter frost!)
                     wA = 0.22; wB = 0.50; wC = 0.28; wD = 0.0;

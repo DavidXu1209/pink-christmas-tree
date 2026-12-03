@@ -126,9 +126,9 @@ const audio = new RomanticAudioEngine();
 const nightSky = new RomanticNightSky(scene);
 const tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
 if (SITE.colorful) {
-    bloomPass.strength = 0.10;
-    bloomPass.threshold = 0.92;
-    tree.setGlowBoost(0.42);
+    bloomPass.strength = 0.20;
+    bloomPass.threshold = 0.70;
+    tree.setGlowBoost(0.64);
 }
 const fireworks = new PinkFireworksSystem(scene, audio);
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
