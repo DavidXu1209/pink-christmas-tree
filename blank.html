@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>圣诞星夜与初雪祝福</title>
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+    <!-- 通用版：温暖圣诞星夜开幕（一键点击同步唤醒配乐与星尘筑树） -->
+    <div id="opening-curtain">
+        <div class="curtain-card">
+            <div class="curtain-crown-halo">✦</div>
+            <div class="curtain-kicker">WINTER STARLIGHT</div>
+            <h1 class="curtain-title">圣诞星夜</h1>
+            <p class="curtain-desc">
+                一整片星光初雪、两万四千颗樱粉松针、<br>
+                四只小猫小狗，和七封祝你越来越美的信。
+            </p>
+            <button id="btn-open-curtain" type="button">
+                <span class="seal-icon">✦</span>
+                <span>轻触启封 · 开启圣诞星夜</span>
+            </button>
+            <div class="curtain-subhint">建议佩戴耳机或开启音量 · 沉浸式观赏约 16 秒星尘筑树开场</div>
+        </div>
+    </div>
+
+    <div id="webgl-container"></div>
+    <canvas id="calligraphy-canvas"></canvas>
+
+    <div id="stage-badge">
+        <span class="pulse-dot"></span>
+        <span id="stage-text">星尘初醒 · 专属坐标逐颗归位</span>
+    </div>
+
+    <button id="sound-hint" type="button">🎵 轻触任意处播放背景配乐</button>
+
+    <button id="envelope-pill" type="button">💌 七封给女孩子的好话 · 愿你越来越美</button>
+
+    <div id="letter-modal">
+        <div class="letter-card">
+            <div id="letter-wax-seal" class="wax-seal">✦</div>
+            <button id="btn-letter-close" class="letter-close" type="button" title="关闭">×</button>
+            <div id="letter-card-badge" class="letter-badge">NO.1 / 07 · 冬日星光主信笺</div>
+            <div id="letter-tabs" class="letter-tabs" role="tablist" aria-label="七封圣诞祝福"></div>
+            <div id="letter-display-to" class="letter-to">致 你：</div>
+            <div id="letter-display-body" class="letter-body"></div>
+            <div id="letter-display-from" class="letter-from"></div>
+            <div class="letter-Actions-row">
+                <button id="btn-letter-prev" class="letter-nav-btn" type="button">‹ 上一封</button>
+                <button id="btn-letter-wish" class="letter-wish-btn" type="button">🎆 放一簇许愿烟花并收起</button>
+                <button id="btn-letter-next" class="letter-nav-btn" type="button">下一封 ›</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="gesture-card">
+        <canvas id="gesture-canvas" width="320" height="204"></canvas>
+        <div id="gesture-status">正在初始化手势识别...</div>
+        <div class="gesture-legend">
+            <span>👋 左右挥手：360°转树</span>
+            <span>✊➡️🖐️ 拳张开：散星河</span>
+            <span>✊ 握拳：凝聚成树</span>
+            <span>🤟 比爱：跳动爱心</span>
+            <span>👌 捏合：彩色烟花</span>
+            <span>✌️ 剪刀：重写祝福</span>
+        </div>
+    </div>
+    <video id="webcam-hidden" autoplay playsinline muted></video>
+
+    <aside id="control-drawer">
+        <div class="drawer-header">
+            <span class="drawer-title">✨ 极光树影、音乐与信笺定制</span>
+            <button id="btn-drawer-close" class="drawer-close" title="关闭">×</button>
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label"><span>圣诞树多色交响主题</span></div>
+            <div class="theme-pills">
+                <button class="theme-pill active" data-theme="symphony">梦幻樱粉流金 (默认)</button>
+                <button class="theme-pill" data-theme="aurora">极光冰粉星彩</button>
+                <button class="theme-pill" data-theme="classic">玫瑰绯红鎏金</button>
+                <button class="theme-pill" data-theme="rosegold">蜜桃紫罗兰</button>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label"><span>星光辉光强度 (Bloom)</span></div>
+            <input type="range" id="slider-bloom" min="0.25" max="1.10" step="0.02" value="0.48">
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label"><span>飘雪密度 & 彩色烟花频率</span></div>
+            <div style="display:flex; gap:10px;">
+                <input type="range" id="slider-snow" min="0" max="2" step="0.05" value="1.0" title="飘雪密度">
+                <input type="range" id="slider-fireworks" min="0" max="2.5" step="0.1" value="1.0" title="彩色烟花频率">
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label">
+                <span id="music-source-label">🎶 当前配乐：呆呆破 - 番茄花</span>
+            </div>
+            <input type="range" id="slider-volume" min="0" max="1" step="0.02" value="0.78">
+            <div class="drawer-utility-row">
+                <button id="btn-default-song" class="utility-btn" type="button">🎵 《番茄花》</button>
+                <label class="utility-btn">
+                    📂 换本地 MP3
+                    <input type="file" id="input-audio-file" accept="audio/*">
+                </label>
+                <button id="btn-reset-synth" class="utility-btn" type="button">🎹 电子八音盒</button>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label"><span>3D 天空手写主标题</span></div>
+            <div class="text-input-row">
+                <input type="text" id="input-greeting" class="pink-input" value="Merry Christmas" maxlength="28" placeholder="输入英文或中文主标题...">
+                <button id="btn-rewrite" class="small-action-btn" type="button">重写</button>
+            </div>
+        </div>
+
+        <div class="ctrl-group">
+            <div class="ctrl-label">
+                <span>7 封礼盒盲盒信笺定制（自动保存）</span>
+                <button id="btn-preview-letter" class="small-action-btn" style="padding:3px 9px; font-size:11px;" type="button">预览当前封</button>
+            </div>
+            <select id="select-letter-card" class="pink-input" style="margin-bottom:6px; cursor:pointer;"></select>
+            <input type="text" id="input-letter-to" class="pink-input" value="致 你：" maxlength="36" placeholder="收信人称呼...">
+            <textarea id="input-letter-body" class="pink-textarea" maxlength="420"></textarea>
+            <input type="text" id="input-letter-from" class="pink-input" style="margin-top:6px;" value="—— 祝你冬日安暖 · Merry Christmas" maxlength="48" placeholder="落款署名...">
+        </div>
+
+        <div class="ctrl-group" style="margin-bottom: 4px;">
+            <div class="ctrl-label"><span>回忆挂件与留念（按 H 键纯净全屏）</span></div>
+            <div class="drawer-utility-row">
+                <label class="utility-btn">
+                    📷 挂上回忆照片
+                    <input type="file" id="input-photos" accept="image/*" multiple>
+                </label>
+                <button id="btn-screenshot" class="utility-btn" type="button">🖼️ 保存高清截图</button>
+            </div>
+        </div>
+    </aside>
+
+    <nav id="bottom-dock">
+        <button id="btn-replay" class="dock-btn" type="button">↻ 重播运镜</button>
+        <button id="btn-music" class="dock-btn" type="button">🎵 配乐</button>
+        <button id="btn-firework" class="dock-btn" type="button">🎆 绽放彩色烟花</button>
+        <button id="btn-letter" class="dock-btn" type="button">💌 圣诞信笺</button>
+        <span class="dock-divider"></span>
+        <button id="btn-mode" class="dock-btn" type="button">🎄 形态：圣诞树</button>
+        <button id="btn-gesture" class="dock-btn" type="button">🖐️ 隔空手势</button>
+        <button id="btn-settings" class="dock-btn dev-hidden-btn" type="button" title="定制后台 (Shift+E)">⚙️ 定制</button>
+    </nav>
+
+    <script>window.__PINK_XMAS_SITE__ = 'blank';</script>
+    <script defer src="./dist/bgm-data.js?v=24"></script>
+    <script defer src="./dist/app.blank.bundle.js?v=24"></script>
+</body>
+</html>
