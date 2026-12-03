@@ -22,6 +22,7 @@ const SKY_DOME_VERT = /* glsl */ `
 const SKY_DOME_FRAG = /* glsl */ `
     uniform float uTime;
     uniform float uReveal;
+    uniform float uSkyStyle;
     varying vec3 vWorldDir;
 
     float hash(vec2 p) {
@@ -54,19 +55,29 @@ const SKY_DOME_FRAG = /* glsl */ `
         vec3 dir = normalize(vWorldDir);
 
         // 1. Calibrated Linear-Light Starry Winter Twilight
-        vec3 zenithCol  = vec3(0.012, 0.018, 0.062);
-        vec3 midSkyCol  = vec3(0.034, 0.020, 0.088);
-        vec3 horizonCol = vec3(0.105, 0.034, 0.088);
-        vec3 nadirCol   = vec3(0.028, 0.016, 0.058);
+        vec3 zenithColRom  = vec3(0.012, 0.018, 0.062);
+        vec3 midSkyColRom  = vec3(0.034, 0.020, 0.088);
+        vec3 horizonColRom = vec3(0.105, 0.034, 0.088);
+        vec3 nadirColRom   = vec3(0.028, 0.016, 0.058);
+        vec3 zenithColNat  = vec3(0.006, 0.012, 0.048);
+        vec3 midSkyColNat  = vec3(0.018, 0.034, 0.10);
+        vec3 horizonColNat = vec3(0.05, 0.075, 0.14);
+        vec3 nadirColNat   = vec3(0.012, 0.020, 0.045);
+        vec3 zenithCol  = mix(zenithColRom, zenithColNat, uSkyStyle);
+        vec3 midSkyCol  = mix(midSkyColRom, midSkyColNat, uSkyStyle);
+        vec3 horizonCol = mix(horizonColRom, horizonColNat, uSkyStyle);
+        vec3 nadirCol   = mix(nadirColRom, nadirColNat, uSkyStyle);
 
         vec3 sky = mix(horizonCol, midSkyCol, smoothstep(-0.02, 0.34, dir.y));
         sky = mix(sky, zenithCol, smoothstep(0.30, 0.88, dir.y));
         sky = mix(nadirCol, sky, smoothstep(-0.18, 0.01, dir.y));
 
-        // 2. Soft Milky-Way / Rose-Blue Nebula Clouds in upper sky
+        // 2. Soft Milky-Way / Nebula Clouds in upper sky
         vec2 nebUv = dir.xz / max(0.22, dir.y + 0.38);
         float neb = fbm(nebUv * 1.4 + vec2(uTime * 0.01, -uTime * 0.008));
-        vec3 nebCol = mix(vec3(0.025, 0.055, 0.12), vec3(0.11, 0.03, 0.085), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebColRom = mix(vec3(0.025, 0.055, 0.12), vec3(0.11, 0.03, 0.085), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebColNat = mix(vec3(0.018, 0.048, 0.11), vec3(0.04, 0.08, 0.16), sin(dir.x * 2.2) * 0.5 + 0.5);
+        vec3 nebCol = mix(nebColRom, nebColNat, uSkyStyle);
         sky += nebCol * pow(neb, 2.1) * smoothstep(-0.04, 0.50, dir.y) * 0.65 * uReveal;
 
         // 3. Sculpted Nordic Silk-Harp Aurora Curtains (pleated vertical light rays + sharp luminous lower hem!)
@@ -91,12 +102,19 @@ const SKY_DOME_FRAG = /* glsl */ `
             vec3 colCyan   = vec3(0.06, 0.42, 0.44);
             vec3 colSakura = vec3(0.46, 0.10, 0.28);
             vec3 colViolet = vec3(0.24, 0.10, 0.45);
+            vec3 colEmerald = vec3(0.05, 0.52, 0.38);
+            vec3 colIce = vec3(0.12, 0.58, 0.72);
 
-            vec3 colA = mix(colCyan, colSakura, 0.5 + 0.5 * sin(ax * 2.2 + uTime * 0.14));
-            colA = mix(colA, colViolet, clamp(hA * 5.5, 0.0, 1.0) * 0.65);
+            vec3 colARom = mix(colCyan, colSakura, 0.5 + 0.5 * sin(ax * 2.2 + uTime * 0.14));
+            colARom = mix(colARom, colViolet, clamp(hA * 5.5, 0.0, 1.0) * 0.65);
+            vec3 colANat = mix(colEmerald, colIce, 0.5 + 0.5 * sin(ax * 2.0 + uTime * 0.12));
+            colANat = mix(colANat, colViolet * vec3(0.85, 0.95, 1.05), clamp(hA * 4.8, 0.0, 1.0) * 0.42);
+            vec3 colA = mix(colARom, colANat, uSkyStyle);
 
+            vec3 auroraBRom = mix(colViolet, colCyan, 0.48);
+            vec3 auroraBNat = mix(colViolet * 0.9, colIce, 0.55);
             vec3 aurora = colA * curtainA * harpShaftsA
-                        + mix(colViolet, colCyan, 0.48) * curtainB * harpShaftsB * 0.68;
+                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * 0.68;
 
             sky += aurora * auroraMask * 0.78 * uReveal;
         }
@@ -111,18 +129,24 @@ const SKY_DOME_FRAG = /* glsl */ `
         nearRidge *= centerClear;
 
         float farMask = smoothstep(farPeak + 0.006, farPeak - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
-        vec3 farMtnCol = mix(vec3(0.042, 0.022, 0.082), vec3(0.085, 0.038, 0.115), smoothstep(-0.01, farPeak, dir.y));
-        sky = mix(sky, farMtnCol, farMask * 0.65 * uReveal);
+        vec3 farMtnColRom = mix(vec3(0.042, 0.022, 0.082), vec3(0.085, 0.038, 0.115), smoothstep(-0.01, farPeak, dir.y));
+        vec3 farMtnColNat = mix(vec3(0.028, 0.034, 0.072), vec3(0.055, 0.072, 0.12), smoothstep(-0.01, farPeak, dir.y));
+        sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * 0.65 * uReveal);
 
         float nearMask = smoothstep(nearRidge + 0.004, nearRidge - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
-        vec3 nearMtnCol = mix(vec3(0.032, 0.016, 0.065), vec3(0.062, 0.026, 0.090), smoothstep(-0.02, nearRidge, dir.y));
-        sky = mix(sky, nearMtnCol, nearMask * 0.72 * uReveal);
+        vec3 nearMtnColRom = mix(vec3(0.032, 0.016, 0.065), vec3(0.062, 0.026, 0.090), smoothstep(-0.02, nearRidge, dir.y));
+        vec3 nearMtnColNat = mix(vec3(0.022, 0.028, 0.058), vec3(0.048, 0.058, 0.095), smoothstep(-0.02, nearRidge, dir.y));
+        sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * 0.72 * uReveal);
 
         float horizonMist = exp(-pow((dir.y + 0.005) * 14.0, 2.0));
-        sky = mix(sky, vec3(0.095, 0.034, 0.088) * mix(0.5, 1.0, uReveal), horizonMist * 0.62);
+        vec3 mistRom = vec3(0.095, 0.034, 0.088);
+        vec3 mistNat = vec3(0.048, 0.062, 0.11);
+        sky = mix(sky, mix(mistRom, mistNat, uSkyStyle) * mix(0.5, 1.0, uReveal), horizonMist * 0.62);
 
         float treeBackGlow = exp(-pow(dir.x * 2.4, 2.0)) * exp(-pow((dir.y - 0.05) * 4.8, 2.0)) * step(0.0, -dir.z);
-        sky += vec3(0.075, 0.018, 0.052) * treeBackGlow * uReveal;
+        vec3 glowRom = vec3(0.075, 0.018, 0.052);
+        vec3 glowNat = vec3(0.028, 0.042, 0.075);
+        sky += mix(glowRom, glowNat, uSkyStyle) * treeBackGlow * uReveal;
 
         sky *= mix(0.48, 1.0, uReveal);
         gl_FragColor = vec4(sky, 1.0);
@@ -172,8 +196,9 @@ const LANTERN_FRAG = /* glsl */ `
 `;
 
 export class RomanticNightSky {
-    constructor(scene) {
+    constructor(scene, options = {}) {
         this.scene = scene;
+        this.skyStyle = options.skyPalette === 'natural' ? 1 : 0;
         this.group = new THREE.Group();
         this.scene.add(this.group);
 
@@ -199,7 +224,8 @@ export class RomanticNightSky {
             fragmentShader: SKY_DOME_FRAG,
             uniforms: {
                 uTime: { value: 0 },
-                uReveal: { value: 0.42 }
+                uReveal: { value: 0.42 },
+                uSkyStyle: { value: this.skyStyle }
             },
             side: THREE.BackSide,
             depthWrite: false

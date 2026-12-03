@@ -1,6 +1,8 @@
 export const SITE = {
     id: 'blank',
-    colorful: true,
+    colorful: false,
+    evergreen: true,
+    skyPalette: 'natural',
     bgmUrl: './assets/blank-carol.wav',
     bgmTitle: '铃儿响叮当',
     storageKey: 'xmas_tree_blank_v3',

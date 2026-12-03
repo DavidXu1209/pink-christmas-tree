@@ -65,6 +65,14 @@ export const PINK_THEMES = {
         tintC: new THREE.Color('#ffd166'),
         tintD: new THREE.Color('#a78bfa'),
         bloom: 0.28
+    },
+    evergreen: {
+        name: '翠绿圣诞彩饰',
+        tintA: new THREE.Color('#2d8f4e'),
+        tintB: new THREE.Color('#4ade80'),
+        tintC: new THREE.Color('#166534'),
+        tintD: new THREE.Color('#14532d'),
+        bloom: 0.28
     }
 };
 
@@ -334,6 +342,7 @@ const PINE_CORE_FRAG = /* glsl */ `
     uniform vec3 uTintC;
     uniform vec3 uTintD;
     uniform float uColorful;
+    uniform float uEvergreen;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
@@ -373,6 +382,12 @@ const PINE_CORE_FRAG = /* glsl */ `
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
             col = mix(col, bandCol * 0.70, 0.50);
+        } else if (uEvergreen > 0.5) {
+            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
+            vec3 pineBand = uTintB * 0.55 + uTintA * 0.35;
+            vec3 shadowBand = uTintD * 0.75 + uTintC * 0.15;
+            col = mix(col, mix(shadowBand, pineBand, tierShade), 0.32);
+            col = mix(col, uTintC * 0.35, smoothstep(0.70, 0.98, hNorm) * 0.28);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -478,6 +493,7 @@ export class PinkParticleChristmasTree {
         this.camera = camera;
         this.audio = audioEngine;
         this.colorful = !!(options && options.colorful);
+        this.evergreen = !!(options && options.evergreen);
 
         this.rootGroup = new THREE.Group();
         this.scene.add(this.rootGroup);
@@ -541,7 +557,9 @@ export class PinkParticleChristmasTree {
         }
         geo.computeVertexNormals();
 
-        const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
+        const defaultTheme = this.evergreen
+            ? PINK_THEMES.evergreen
+            : (this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony);
         this.pineCoreMat = new THREE.ShaderMaterial({
             vertexShader: PINE_CORE_VERT,
             fragmentShader: PINE_CORE_FRAG,
@@ -550,6 +568,7 @@ export class PinkParticleChristmasTree {
                 uTierFreq: { value: tierFreq },
                 uTierPhase: { value: tierPhase },
                 uColorful: { value: this.colorful ? 1 : 0 },
+                uEvergreen: { value: this.evergreen ? 1 : 0 },
                 uTintA: { value: defaultTheme.tintA.clone() },
                 uTintB: { value: defaultTheme.tintB.clone() },
                 uTintC: { value: defaultTheme.tintC.clone() },
@@ -821,6 +840,27 @@ export class PinkParticleChristmasTree {
                         accMix = 0.60;
                     }
                     baseSize = (0.70 + Math.random() * 0.26) * lowerPlushScale;
+                } else if (this.evergreen) {
+                    const band = ((Math.floor((clusterA + 1) * 2.0) + Math.floor((clusterB + 1) * 1.8)) % 6 + 6) % 6;
+                    if (tipFactor > 0.72 && (clusterA > 0.22 || clusterB > 0.28)) {
+                        wA = 0.14; wB = 0.58; wC = 0.10; wD = 0.18;
+                        accCol = jewelLights[band];
+                        accMix = 0.58;
+                    } else if (tipFactor < 0.30) {
+                        wA = 0.12; wB = 0.42; wC = 0.08; wD = 0.38;
+                        accMix = 0.18;
+                    } else if (bough.wNorm > 0.78 && clusterA > 0.12) {
+                        wA = 0.16; wB = 0.48; wC = 0.28; wD = 0.08;
+                        accCol = jewelLights[0];
+                        accMix = 0.42;
+                    } else {
+                        wA = 0.10; wB = 0.68; wC = 0.06; wD = 0.16;
+                        if (clusterB > 0.35 && tipFactor > 0.45) {
+                            accCol = jewelLights[(band + 2) % 6];
+                            accMix = 0.38;
+                        }
+                    }
+                    baseSize = (0.82 + Math.random() * 0.36) * lowerPlushScale;
                 } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || (bough.wNorm < 0.24 && clusterB > -0.05))) {
                     // 1. Delicate Scalloped Winter Rime-Snow & Ice-Blue Frosted Tips (~11% crisp winter frost!)
                     wA = 0.22; wB = 0.50; wC = 0.28; wD = 0.0;
@@ -943,7 +983,9 @@ export class PinkParticleChristmasTree {
         geo.setAttribute('aProps', new THREE.BufferAttribute(props, 3));
         geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 90);
 
-        const defaultTheme = this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony;
+        const defaultTheme = this.evergreen
+            ? PINK_THEMES.evergreen
+            : (this.colorful ? PINK_THEMES.festival : PINK_THEMES.symphony);
         this.treeMaterial = new THREE.ShaderMaterial({
             vertexShader: TREE_VERT,
             fragmentShader: TREE_FRAG,

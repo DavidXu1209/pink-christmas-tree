@@ -77,9 +77,10 @@ const PALETTES = [
 ];
 
 export class PinkFireworksSystem {
-    constructor(scene, audioEngine = null) {
+    constructor(scene, audioEngine = null, options = {}) {
         this.scene = scene;
         this.audio = audioEngine;
+        this.style = options.style || 'classic';
 
         this.rockets = [];
         this.scheduledVolley = [];

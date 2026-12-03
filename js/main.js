@@ -31,9 +31,11 @@ import { SITE } from 'site-config';
 const container = document.getElementById('webgl-container');
 const wandCanvas = document.getElementById('calligraphy-canvas');
 
+const naturalNightSky = SITE.skyPalette === 'natural';
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x110c28); // Velvet twilight sapphire-plum fallback
-scene.fog = new THREE.FogExp2(0x1f1235, 0.0032); // Warm twilight atmospheric perspective
+scene.background = new THREE.Color(naturalNightSky ? 0x060b18 : 0x110c28);
+scene.fog = new THREE.FogExp2(naturalNightSky ? 0x0a1428 : 0x1f1235, naturalNightSky ? 0.0030 : 0.0032);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 360);
 
@@ -53,10 +55,10 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 pmrem.dispose();
 
 // Multi-Tone Enchanted Lighting (Warm Champagne + Sakura + Twilight Ice-Blue Rim)
-const ambientLight = new THREE.AmbientLight(0xffe8f2, 0.62);
+const ambientLight = new THREE.AmbientLight(naturalNightSky ? 0xc8d8f0 : 0xffe8f2, naturalNightSky ? 0.48 : 0.62);
 scene.add(ambientLight);
 
-const spotGold = new THREE.SpotLight(0xffd166, 460);
+const spotGold = new THREE.SpotLight(naturalNightSky ? 0xffe4a8 : 0xffd166, naturalNightSky ? 400 : 460);
 spotGold.position.set(24, 34, 28);
 spotGold.angle = 0.58;
 spotGold.penumbra = 0.65;
@@ -68,7 +70,7 @@ spotCyan.angle = 0.62;
 spotCyan.penumbra = 0.7;
 scene.add(spotCyan);
 
-const spotSakura = new THREE.SpotLight(0xff4da6, 320);
+const spotSakura = new THREE.SpotLight(naturalNightSky ? 0xa8d4ff : 0xff4da6, naturalNightSky ? 260 : 320);
 spotSakura.position.set(0, 16, 32);
 spotSakura.angle = 0.65;
 spotSakura.penumbra = 0.75;
@@ -123,9 +125,12 @@ controls.minPolarAngle = Math.PI * 0.24;
 
 // --- Instantiate All Subsystems ---
 const audio = new RomanticAudioEngine();
-const nightSky = new RomanticNightSky(scene);
-const tree = new PinkParticleChristmasTree(scene, camera, audio, { colorful: !!SITE.colorful });
-if (SITE.colorful) {
+const nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette });
+const tree = new PinkParticleChristmasTree(scene, camera, audio, {
+    colorful: !!SITE.colorful,
+    evergreen: !!SITE.evergreen
+});
+if (SITE.evergreen || SITE.colorful) {
     bloomPass.strength = 0.20;
     bloomPass.threshold = 0.70;
     tree.setGlowBoost(0.64);
@@ -134,7 +139,9 @@ if (SITE.colorful) {
     bloomPass.threshold = 0.66;
     tree.setGlowBoost(0.52);
 }
-const fireworks = new PinkFireworksSystem(scene, audio);
+const fireworks = new PinkFireworksSystem(scene, audio, {
+    style: SITE.colorful ? 'classic' : 'disney'
+});
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
 
 const lakeAndGifts = new IceLakeAndGifts(
