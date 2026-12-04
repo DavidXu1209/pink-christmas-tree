@@ -24816,33 +24816,181 @@
         }
       });
     }
+    _queueInstant(delay, x, y, z, type, scale) {
+      this.scheduledVolley.push({
+        timer: delay,
+        opts: {
+          startX: x,
+          startY: y,
+          startZ: z,
+          targetX: x,
+          targetY: y,
+          targetZ: z,
+          type,
+          scale,
+          paletteIdx: 0,
+          duration: 0.05
+        }
+      });
+    }
+    _spawnRisingComet(x, y, z, dx, dy, dz, speed, scale, tint = "gold") {
+      const head = new Color(tint === "white" ? "#fffef8" : "#fff6d0");
+      const mid = new Color(tint === "white" ? "#ffe9a8" : "#ffbf3a");
+      const tail = new Color(tint === "white" ? "#f0a04a" : "#ff7a18");
+      const accents = [new Color("#ff3b3b"), new Color("#3dff7a"), new Color("#7af6ff")];
+      const beads = 40;
+      for (let b = 0; b < beads; b++) {
+        const frac = b / (beads - 1);
+        const vel = speed * (1 - frac * 0.62);
+        const wobble = (1 - frac) * 0.22;
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          dx * vel + (Math.random() - 0.5) * wobble,
+          dy * vel,
+          dz * vel + (Math.random() - 0.5) * wobble,
+          frac < 0.22 ? head : mid,
+          frac < 0.22 ? mid : tail,
+          (6.4 - frac * 3.6) * scale,
+          2.7 - frac * 0.45,
+          0.994,
+          1.15,
+          b < 2 ? 0.85 : 0.15,
+          1 - frac * 0.22
+        );
+      }
+      for (let k = 0; k < 3; k++) {
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          dx * speed * (0.86 + k * 0.04),
+          dy * speed * (0.9 + k * 0.02),
+          dz * speed * 0.5,
+          accents[k],
+          mid,
+          2.3 * scale,
+          1.7,
+          0.99,
+          1.4,
+          0.9,
+          1
+        );
+      }
+    }
+    _spawnCastleFan(x, y, z, scale) {
+      const count = Math.max(8, Math.round(13 * scale));
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const ang = -1.12 + t * 2.24;
+        this._spawnRisingComet(
+          x,
+          y,
+          z,
+          Math.sin(ang),
+          Math.cos(ang),
+          -0.06,
+          15.5 + i % 4 * 1.1,
+          scale,
+          i % 4 === 0 ? "white" : "gold"
+        );
+      }
+    }
+    _spawnBouquet(x, y, z, scale) {
+      const count = Math.max(5, Math.round(7 * scale));
+      for (let i = 0; i < count; i++) {
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const ang = -0.34 + t * 0.68;
+        this._spawnRisingComet(
+          x,
+          y,
+          z,
+          Math.sin(ang) * 0.55,
+          Math.cos(ang),
+          -0.04,
+          18 + i % 3,
+          scale,
+          "white"
+        );
+      }
+    }
+    _spawnWillowWall(scale) {
+      const cols = Math.max(18, Math.round(34 * Math.min(scale, 1.3)));
+      const head = new Color("#fff8e8");
+      const gold = new Color("#ffd56a");
+      const deep = new Color("#ff9a2e");
+      for (let i = 0; i < cols; i++) {
+        const t = i / (cols - 1);
+        const x = -21 + t * 42;
+        const y = 14.2 + i % 5 * 0.35;
+        const z = -2.5;
+        const outward = Math.sign(x || 1) * (0.35 + Math.abs(x) * 0.02);
+        const beads = Math.abs(x) > 11 ? 20 : 14;
+        for (let b = 0; b < beads; b++) {
+          const frac = b / (beads - 1);
+          this._spawnSpark(
+            x,
+            y,
+            z,
+            outward * (0.35 + frac * 1.1),
+            8.5 - frac * 6.2,
+            (Math.random() - 0.5) * 0.4,
+            frac < 0.2 ? head : gold,
+            deep,
+            (5.8 - frac * 2.8) * scale,
+            3.4 - frac * 0.3,
+            0.992,
+            8.4,
+            b === 0 ? 0.7 : 0.1,
+            1 - frac * 0.18
+          );
+        }
+      }
+    }
+    _queueGroundBurst(delay, x, y, type, scale, paletteIdx, z = -4) {
+      this.scheduledVolley.push({
+        timer: delay,
+        opts: {
+          startX: x,
+          startY: -12,
+          startZ: 6.5,
+          targetX: x * 0.82,
+          targetY: y,
+          targetZ: z,
+          type,
+          scale,
+          paletteIdx
+        }
+      });
+    }
     startOpeningShow() {
       if (this.style !== "disney" || this.openingStarted) return;
       this.openingStarted = true;
       const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
-        this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+        this._queueGroundBurst(delay, x, y, type, scale, paletteIdx, z);
       };
-      q(0.35, -15, 11, "PEONY", 0.95, 0);
-      q(1.7, 15, 11.2, "PEONY", 0.92, 1);
-      q(3.1, -16, 12.2, "PALM", 1.02, 0);
-      q(4.5, 16, 11.6, "PEONY", 0.95, 2);
-      q(5.9, -14, 12.4, "PEONY", 0.95, 4);
-      q(7.3, 14, 12.3, "WILLOW", 1.05, 0);
-      q(8.7, -12, 11.8, "PEONY", 0.92, 1);
+      q(0.2, -15, 11.4, "PEONY", 1.02, 2);
+      q(1.7, 15, 12.2, "WILLOW", 1.08, 0);
+      q(3.2, -16, 12.8, "PALM", 1.05, 1);
+      q(4.6, 0, 13.2, "HEART", 1.08, 3, -2);
+      q(6, 14, 11.6, "PEONY", 1, 4);
+      q(7.4, -12, 12.6, "CROWN", 1.02, 5);
+      q(8.8, 11, 11.8, "PEONY", 0.98, 0);
     }
     _scheduleSyncedFinale() {
       const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
-        this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+        this._queueGroundBurst(delay, x, y, type, scale, paletteIdx, z);
       };
-      q(0, -14, 12.4, "WILLOW", 1.28, 0);
-      q(0.05, 14, 12.5, "WILLOW", 1.28, 0);
-      q(0.1, -17, 11, "PEONY", 1.12, 2);
-      q(0.16, 17, 11.1, "PEONY", 1.12, 3);
-      q(0.24, -18, 13.1, "PALM", 1.15, 0);
-      q(0.3, 18, 13.2, "PALM", 1.15, 1);
-      q(0.4, 0, 13.2, "HEART", 1.22, 0, -2);
-      q(0.52, -11, 12.2, "PEONY", 1.05, 1);
-      q(0.58, 11, 12.3, "PEONY", 1.05, 4);
+      q(0, -16, 12.4, "WILLOW", 1.22, 0);
+      q(0.04, 16, 12.5, "WILLOW", 1.22, 0);
+      q(0.08, -12, 11.2, "PEONY", 1.12, 2);
+      q(0.12, 12, 11.3, "PEONY", 1.12, 3);
+      q(0.18, -18, 13.2, "PALM", 1.12, 1);
+      q(0.22, 18, 13.3, "PALM", 1.12, 4);
+      q(0.28, 0, 13.6, "HEART", 1.18, 3, -2);
+      q(0.34, -8, 12.8, "CROWN", 1.08, 5);
+      q(0.4, 8, 12.6, "PEONY", 1.05, 0);
     }
     triggerGrandVolley() {
       if (this.style === "disney") {
@@ -24904,6 +25052,22 @@
         slot.light.intensity = slot.peakIntensity;
         slot.age = 0;
         slot.life = 1.85;
+      }
+      if (type === "FAN") {
+        this._spawnCastleFan(x, y, z, scale);
+        return;
+      }
+      if (type === "BOUQUET") {
+        this._spawnBouquet(x, y, z, scale);
+        return;
+      }
+      if (type === "CURTAIN") {
+        this._spawnWillowWall(scale);
+        return;
+      }
+      if (type === "COMET") {
+        this._spawnRisingComet(x, y, z, (Math.random() - 0.5) * 0.7, 0.92, -0.05, 16, scale, "gold");
+        return;
       }
       if (this.style === "disney" && (type === "WILLOW" || type === "PALM")) {
         this._spawnDisneyCurtain(x, y, z, scale, palette, type === "PALM");
@@ -25063,7 +25227,7 @@
           const startZ = -19 - Math.random() * 12;
           const targetY = 8.5 + Math.random() * 10.5;
           const disney = this.style === "disney";
-          const types = disney ? ["WILLOW", "PEONY", "PALM"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
+          const types = disney ? ["WILLOW", "PEONY", "PALM", "HEART", "CROWN"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
           const type = types[Math.floor(Math.random() * types.length)];
           this.launchRocket({
             startX,
@@ -25090,7 +25254,7 @@
         r.x = MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * 8 + r.wobbleSeed) * 0.28 * (1 - p);
         r.y = MathUtils.lerp(r.sy, r.ty, ease);
         r.z = MathUtils.lerp(r.sz, r.tz, ease);
-        const trailCount = this.style === "disney" ? 6 : 3;
+        const trailCount = this.style === "disney" ? 10 : 3;
         for (let k = 0; k < trailCount; k++) {
           const f = k / trailCount;
           const sx = MathUtils.lerp(prevX, r.x, f);
@@ -25100,17 +25264,17 @@
             sx,
             sy,
             sz,
-            (Math.random() - 0.5) * 0.9,
-            -1.4 - Math.random() * 1.2,
-            (Math.random() - 0.5) * 0.9,
+            (Math.random() - 0.5) * 0.7,
+            -0.6 - Math.random() * 0.8,
+            (Math.random() - 0.5) * 0.7,
             trailGold,
             r.palette[1],
-            (this.style === "disney" ? 1.65 : 1.25) * Math.max(0.75, r.scale),
-            (this.style === "disney" ? 0.52 : 0.3) + Math.random() * 0.18,
-            0.92,
-            2,
-            0.3,
-            0.85
+            (this.style === "disney" ? 3.4 : 1.25) * Math.max(0.75, r.scale),
+            (this.style === "disney" ? 0.95 : 0.3) + Math.random() * 0.2,
+            0.96,
+            1.2,
+            0.35,
+            0.95
           );
         }
         if (p >= 1) {
@@ -30409,9 +30573,14 @@
       controlDrawer.classList.remove("open");
     }
   });
+  var lastCanvasW = 0;
+  var lastCanvasH = 0;
   window.addEventListener("resize", () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (w === lastCanvasW && h === lastCanvasH) return;
+    lastCanvasW = w;
+    lastCanvasH = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     const pr = Math.min(window.devicePixelRatio || 1, 2);

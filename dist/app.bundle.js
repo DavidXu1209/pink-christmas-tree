@@ -30570,9 +30570,14 @@
       controlDrawer.classList.remove("open");
     }
   });
+  var lastCanvasW = 0;
+  var lastCanvasH = 0;
   window.addEventListener("resize", () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (w === lastCanvasW && h === lastCanvasH) return;
+    lastCanvasW = w;
+    lastCanvasH = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     const pr = Math.min(window.devicePixelRatio || 1, 2);
