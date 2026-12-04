@@ -24480,17 +24480,9 @@
       this.scene = scene2;
       this.audio = audioEngine;
       this.style = options.style || "classic";
-      this.showDuration = this.style === "disney" ? 78 : 4;
-      this.momentousChapters = this.style === "disney" ? [
-        { t: 0, label: "\u5E8F\u7AE0 \xB7 \u661F\u68A6\u521D\u4EAE" },
-        { t: 6, label: "\u65F6\u95F4\u5F00\u59CB" },
-        { t: 16, label: "\u751F\u547D\u65F6\u5149" },
-        { t: 28, label: "\u6539\u53D8\u4E4B\u65F6" },
-        { t: 40, label: "\u65F6\u95F4\u9759\u6B62" },
-        { t: 52, label: "\u65F6\u95F4\u8003\u9A8C" },
-        { t: 60, label: "\u94ED\u8BB0\u4E4B\u65F6" },
-        { t: 68, label: "\u7EC8\u7AE0 \xB7 \u661F\u68A6\u9F50\u653E" }
-      ] : [];
+      this.showDuration = this.style === "disney" ? 8 : 4;
+      this.openingStarted = false;
+      this.momentousChapters = this.style === "disney" ? [{ t: 0, label: "\u661F\u68A6\u9F50\u653E" }] : [];
       this.rockets = [];
       this.scheduledVolley = [];
       this.ambientEnabled = false;
@@ -24560,6 +24552,7 @@
       this.rockets.length = 0;
       this.scheduledVolley.length = 0;
       this.ambientEnabled = false;
+      this.openingStarted = false;
       for (let i = 0; i < MAX_SPARKS; i++) {
         this.ages[i] = 999;
         this.alphas[i] = 0;
@@ -24665,7 +24658,7 @@
           dz * maxSpeed * velScale,
           cStart,
           cEnd,
-          (1.55 - frac * 0.7) * sizeScale,
+          (2.35 - frac * 0.85) * sizeScale,
           baseLife * (1 - frac * 0.1),
           drag,
           gravity,
@@ -24675,7 +24668,7 @@
       }
     }
     _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
-      const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+      const spokes = Math.floor((palm ? 64 : 96) * Math.min(scale, 1.35));
       const gravity = palm ? 8.2 : 7;
       const life = palm ? 2.8 : 3.15;
       for (let i = 0; i < spokes; i++) {
@@ -24701,14 +24694,14 @@
           dx,
           dy,
           dz,
-          (palm ? 12.4 : 11.2) * scale,
+          (palm ? 16.5 : 15.4) * scale,
           palette[0],
           palette[1],
           palette[2],
           scale,
           life,
           gravity,
-          0.982
+          0.99
         );
       }
       if (!palm) {
@@ -24735,7 +24728,7 @@
       }
     }
     _spawnDisneyPeony(x, y, z, scale, palette) {
-      const spokes = Math.floor(70 * Math.min(scale, 1.3));
+      const spokes = Math.floor(108 * Math.min(scale, 1.3));
       for (let i = 0; i < spokes; i++) {
         const u = (i + 0.5) / spokes;
         const ph = Math.acos(1 - 2 * u);
@@ -24747,14 +24740,14 @@
           Math.sin(ph) * Math.cos(th),
           Math.cos(ph),
           Math.sin(ph) * Math.sin(th),
-          12.2 * scale,
+          16.8 * scale,
           palette[0],
           palette[1],
           palette[2],
           scale,
-          2.6,
-          1.35,
-          0.968
+          3.1,
+          1.15,
+          0.99
         );
       }
     }
@@ -24823,53 +24816,37 @@
         }
       });
     }
-    _scheduleMomentous() {
+    startOpeningShow() {
+      if (this.style !== "disney" || this.openingStarted) return;
+      this.openingStarted = true;
       const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
         this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
       };
-      q(0.4, -14, 10.6, "PEONY", 0.92, 0);
-      q(2.4, 14, 10.8, "PEONY", 0.88, 1);
-      q(6.6, -12, 11.2, "PEONY", 0.9, 1);
-      q(9.2, 12, 11.3, "PEONY", 0.9, 0);
-      q(12.4, -7, 12, "WILLOW", 0.82, 0, -3);
-      q(16.2, -16, 11, "PEONY", 1, 2);
-      q(17.8, 16, 11.2, "PEONY", 1, 4);
-      q(20, -13, 12.4, "PEONY", 0.95, 0);
-      q(22.2, 13, 12.2, "PEONY", 0.95, 1);
-      q(24.6, -16, 10.8, "PEONY", 0.92, 2);
-      q(25.4, 16, 10.9, "PEONY", 0.92, 4);
-      q(28.2, -17, 12.6, "PALM", 1.15, 0);
-      q(28.8, 17, 12.8, "PALM", 1.15, 1);
-      q(31.4, -15, 13.2, "PALM", 1.1, 0);
-      q(32, 15, 13.3, "PALM", 1.1, 1);
-      q(34.6, 0, 12.6, "PEONY", 1.05, 0, -2);
-      q(36.8, -18, 12.4, "PALM", 1.05, 0);
-      q(37.4, 18, 12.5, "PALM", 1.05, 1);
-      q(40.6, 0, 13, "HEART", 1.18, 3, -2);
-      q(43.4, -13, 12.2, "WILLOW", 1.15, 0);
-      q(46.2, 13, 12.3, "WILLOW", 1.15, 0);
-      q(49.2, 0, 12.8, "HEART", 1.05, 0, -2);
-      q(52.2, -15, 11.6, "PEONY", 1.05, 3);
-      q(52.8, 15, 11.7, "PEONY", 1.05, 5);
-      q(55.2, -12, 12.6, "PEONY", 1, 5);
-      q(55.8, 12, 12.5, "PEONY", 1, 3);
-      q(57.8, -15, 11.2, "PEONY", 0.95, 1);
-      q(58.4, 15, 11.3, "PEONY", 0.95, 1);
-      q(60.6, -12, 12.4, "WILLOW", 1.28, 0);
-      q(63.8, 12, 12.5, "WILLOW", 1.28, 0);
-      q(68, -11, 12.8, "WILLOW", 1.3, 0, -3);
-      q(68.4, -16, 11, "PEONY", 1.05, 2);
-      q(68.8, 16, 11.1, "PEONY", 1.05, 3);
-      q(69.6, -18, 13, "PALM", 1.12, 0);
-      q(70, 18, 13.1, "PALM", 1.12, 1);
-      q(71, 0, 13.2, "HEART", 1.2, 0, -2);
-      q(72.2, 12, 12.4, "WILLOW", 1.2, 0);
-      q(73.4, -14, 11.4, "PEONY", 1, 1);
-      q(74, 14, 11.5, "PEONY", 1, 4);
+      q(0.35, -15, 11, "PEONY", 0.95, 0);
+      q(1.7, 15, 11.2, "PEONY", 0.92, 1);
+      q(3.1, -16, 12.2, "PALM", 1.02, 0);
+      q(4.5, 16, 11.6, "PEONY", 0.95, 2);
+      q(5.9, -14, 12.4, "PEONY", 0.95, 4);
+      q(7.3, 14, 12.3, "WILLOW", 1.05, 0);
+      q(8.7, -12, 11.8, "PEONY", 0.92, 1);
+    }
+    _scheduleSyncedFinale() {
+      const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+        this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+      };
+      q(0, -14, 12.4, "WILLOW", 1.28, 0);
+      q(0.05, 14, 12.5, "WILLOW", 1.28, 0);
+      q(0.1, -17, 11, "PEONY", 1.12, 2);
+      q(0.16, 17, 11.1, "PEONY", 1.12, 3);
+      q(0.24, -18, 13.1, "PALM", 1.15, 0);
+      q(0.3, 18, 13.2, "PALM", 1.15, 1);
+      q(0.4, 0, 13.2, "HEART", 1.22, 0, -2);
+      q(0.52, -11, 12.2, "PEONY", 1.05, 1);
+      q(0.58, 11, 12.3, "PEONY", 1.05, 4);
     }
     triggerGrandVolley() {
       if (this.style === "disney") {
-        this._scheduleMomentous();
+        this._scheduleSyncedFinale();
         return;
       }
       const plan = [
@@ -30518,11 +30495,13 @@
       camera.position.set(0, 6.2, isPortrait ? 66 : 51.5);
       controls.target.set(0, -3.75, 0);
       controls.update();
+      if (fireworks.style === "disney" && !fireworks.openingStarted && t < 9.5) {
+        fireworks.startOpeningShow();
+      }
       if (t >= 10.05 && !TIMELINE.grandVolleyFired) {
         TIMELINE.grandVolleyFired = true;
-        const showOver = fireworks.style !== "disney" || t >= 10.05 + fireworks.showDuration;
-        if (!showOver) fireworks.triggerGrandVolley();
-        if (showOver) fireworks.ambientEnabled = true;
+        fireworks.triggerGrandVolley();
+        if (fireworks.style !== "disney") fireworks.ambientEnabled = true;
       }
       if (t >= 11.55 && !TIMELINE.writingStarted) {
         TIMELINE.writingStarted = true;
@@ -30563,13 +30542,16 @@
       const pct = Math.min(99, Math.floor((t - 0.2) / 9.8 * 100));
       stageText.textContent = `\u6781\u5149\u661F\u6CB3\u7B51\u6811\u4E2D \xB7 ${pct}%`;
     } else if (fireworks.style === "disney" && t < 10.05 + fireworks.showDuration) {
-      stageText.textContent = fireworks.chapterAt(t - 10.05);
+      stageText.textContent = "\u661F\u68A6\u9F50\u653E";
     } else if (t < 11.55) {
       stageText.textContent = "\u5168\u5F69\u6F2B\u5929\u70DF\u82B1\u76DB\u653E \xB7 \u521D\u96EA\u6620\u8F89";
     } else if (!calligraphy.isCompleted) {
       stageText.textContent = "\u661F\u5149\u6267\u7B14 \xB7 3D \u5929\u5E55\u624B\u5199\u795D\u798F";
     } else {
       stageText.textContent = "\u53CC\u51FB\u653E\u70DF\u82B1 \xB7 \u70B9\u5F2F\u6708\u5524\u96EA\u6A47 \xB7 \u70B9\u5C0F\u732B\u5C0F\u72D7\u5BF9\u8BDD \xB7 \u70B9\u793C\u76D2\u62C6\u4FE1\u7B3A";
+    }
+    if (fireworks.style === "disney" && TIMELINE.curtainOpened && !fireworks.openingStarted && t < 9.5) {
+      fireworks.startOpeningShow();
     }
     if (!TIMELINE.grandVolleyFired && t >= 10.05) {
       TIMELINE.grandVolleyFired = true;

@@ -90,17 +90,11 @@ export class PinkFireworksSystem {
         this.scene = scene;
         this.audio = audioEngine;
         this.style = options.style || 'classic';
-        this.showDuration = this.style === 'disney' ? 78 : 4;
-        this.momentousChapters = this.style === 'disney' ? [
-            { t: 0, label: '序章 · 星梦初亮' },
-            { t: 6, label: '时间开始' },
-            { t: 16, label: '生命时光' },
-            { t: 28, label: '改变之时' },
-            { t: 40, label: '时间静止' },
-            { t: 52, label: '时间考验' },
-            { t: 60, label: '铭记之时' },
-            { t: 68, label: '终章 · 星梦齐放' }
-        ] : [];
+        this.showDuration = this.style === 'disney' ? 8 : 4;
+        this.openingStarted = false;
+        this.momentousChapters = this.style === 'disney'
+            ? [{ t: 0, label: '星梦齐放' }]
+            : [];
 
         this.rockets = [];
         this.scheduledVolley = [];
@@ -180,6 +174,7 @@ export class PinkFireworksSystem {
         this.rockets.length = 0;
         this.scheduledVolley.length = 0;
         this.ambientEnabled = false;
+        this.openingStarted = false;
         for (let i = 0; i < MAX_SPARKS; i++) {
             this.ages[i] = 999;
             this.alphas[i] = 0;
@@ -419,66 +414,39 @@ export class PinkFireworksSystem {
         });
     }
 
-    _scheduleMomentous() {
-        // Compressed staging of Hong Kong Disneyland "Momentous" (星梦光影之旅).
-        // Official order: prologue, Time Begins, Time of Your Life, Time for Change,
-        // Time Stands Still, Test of Time, Time to Remember, finale.
-        // Shells burst beside and in front of the crown so they stay in frame.
+    startOpeningShow() {
+        if (this.style !== 'disney' || this.openingStarted) return;
+        this.openingStarted = true;
         const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
             this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
         };
-        // Prologue — quiet gold and white, like the castle first waking up
-        q(0.4, -14, 10.6, 'PEONY', 0.92, 0);
-        q(2.4, 14, 10.8, 'PEONY', 0.88, 1);
-        // Time Begins — tender, sparse
-        q(6.6, -12, 11.2, 'PEONY', 0.9, 1);
-        q(9.2, 12, 11.3, 'PEONY', 0.9, 0);
-        q(12.4, -7, 12.0, 'WILLOW', 0.82, 0, -3);
-        // Time of Your Life — color and play
-        q(16.2, -16, 11.0, 'PEONY', 1.0, 2);
-        q(17.8, 16, 11.2, 'PEONY', 1.0, 4);
-        q(20.0, -13, 12.4, 'PEONY', 0.95, 0);
-        q(22.2, 13, 12.2, 'PEONY', 0.95, 1);
-        q(24.6, -16, 10.8, 'PEONY', 0.92, 2);
-        q(25.4, 16, 10.9, 'PEONY', 0.92, 4);
-        // Time for Change — the pyro chapter, palms climbing the sides
-        q(28.2, -17, 12.6, 'PALM', 1.15, 0);
-        q(28.8, 17, 12.8, 'PALM', 1.15, 1);
-        q(31.4, -15, 13.2, 'PALM', 1.1, 0);
-        q(32.0, 15, 13.3, 'PALM', 1.1, 1);
-        q(34.6, 0, 12.6, 'PEONY', 1.05, 0, -2);
-        q(36.8, -18, 12.4, 'PALM', 1.05, 0);
-        q(37.4, 18, 12.5, 'PALM', 1.05, 1);
-        // Time Stands Still — hearts, then slow gold willows
-        q(40.6, 0, 13.0, 'HEART', 1.18, 3, -2);
-        q(43.4, -13, 12.2, 'WILLOW', 1.15, 0);
-        q(46.2, 13, 12.3, 'WILLOW', 1.15, 0);
-        q(49.2, 0, 12.8, 'HEART', 1.05, 0, -2);
-        // Test of Time — sharp crimson and violet, then the turn back to white
-        q(52.2, -15, 11.6, 'PEONY', 1.05, 3);
-        q(52.8, 15, 11.7, 'PEONY', 1.05, 5);
-        q(55.2, -12, 12.6, 'PEONY', 1.0, 5);
-        q(55.8, 12, 12.5, 'PEONY', 1.0, 3);
-        q(57.8, -15, 11.2, 'PEONY', 0.95, 1);
-        q(58.4, 15, 11.3, 'PEONY', 0.95, 1);
-        // Time to Remember — two long gold curtains
-        q(60.6, -12, 12.4, 'WILLOW', 1.28, 0);
-        q(63.8, 12, 12.5, 'WILLOW', 1.28, 0);
-        // Finale — the barrage across the open sky
-        q(68.0, -11, 12.8, 'WILLOW', 1.3, 0, -3);
-        q(68.4, -16, 11.0, 'PEONY', 1.05, 2);
-        q(68.8, 16, 11.1, 'PEONY', 1.05, 3);
-        q(69.6, -18, 13.0, 'PALM', 1.12, 0);
-        q(70.0, 18, 13.1, 'PALM', 1.12, 1);
-        q(71.0, 0, 13.2, 'HEART', 1.2, 0, -2);
-        q(72.2, 12, 12.4, 'WILLOW', 1.2, 0);
-        q(73.4, -14, 11.4, 'PEONY', 1.0, 1);
-        q(74.0, 14, 11.5, 'PEONY', 1.0, 4);
+        q(0.35, -15, 11.0, 'PEONY', 0.95, 0);
+        q(1.7, 15, 11.2, 'PEONY', 0.92, 1);
+        q(3.1, -16, 12.2, 'PALM', 1.02, 0);
+        q(4.5, 16, 11.6, 'PEONY', 0.95, 2);
+        q(5.9, -14, 12.4, 'PEONY', 0.95, 4);
+        q(7.3, 14, 12.3, 'WILLOW', 1.05, 0);
+        q(8.7, -12, 11.8, 'PEONY', 0.92, 1);
+    }
+
+    _scheduleSyncedFinale() {
+        const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+            this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+        };
+        q(0.00, -14, 12.4, 'WILLOW', 1.28, 0);
+        q(0.05, 14, 12.5, 'WILLOW', 1.28, 0);
+        q(0.10, -17, 11.0, 'PEONY', 1.12, 2);
+        q(0.16, 17, 11.1, 'PEONY', 1.12, 3);
+        q(0.24, -18, 13.1, 'PALM', 1.15, 0);
+        q(0.30, 18, 13.2, 'PALM', 1.15, 1);
+        q(0.40, 0, 13.2, 'HEART', 1.22, 0, -2);
+        q(0.52, -11, 12.2, 'PEONY', 1.05, 1);
+        q(0.58, 11, 12.3, 'PEONY', 1.05, 4);
     }
 
     triggerGrandVolley() {
         if (this.style === 'disney') {
-            this._scheduleMomentous();
+            this._scheduleSyncedFinale();
             return;
         }
         const plan = [

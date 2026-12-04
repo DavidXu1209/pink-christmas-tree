@@ -924,11 +924,13 @@ window.__PINK_XMAS__ = {
         camera.position.set(0, 6.2, isPortrait ? 66 : 51.5);
         controls.target.set(0, -3.75, 0);
         controls.update();
+        if (fireworks.style === 'disney' && !fireworks.openingStarted && t < 9.5) {
+            fireworks.startOpeningShow();
+        }
         if (t >= 10.05 && !TIMELINE.grandVolleyFired) {
             TIMELINE.grandVolleyFired = true;
-            const showOver = fireworks.style !== 'disney' || t >= 10.05 + fireworks.showDuration;
-            if (!showOver) fireworks.triggerGrandVolley();
-            if (showOver) fireworks.ambientEnabled = true;
+            fireworks.triggerGrandVolley();
+            if (fireworks.style !== 'disney') fireworks.ambientEnabled = true;
         }
         if (t >= 11.55 && !TIMELINE.writingStarted) {
             TIMELINE.writingStarted = true;
@@ -976,13 +978,17 @@ function animate() {
         const pct = Math.min(99, Math.floor(((t - 0.2) / 9.8) * 100));
         stageText.textContent = `极光星河筑树中 · ${pct}%`;
     } else if (fireworks.style === 'disney' && t < 10.05 + fireworks.showDuration) {
-        stageText.textContent = fireworks.chapterAt(t - 10.05);
+        stageText.textContent = '星梦齐放';
     } else if (t < 11.55) {
         stageText.textContent = '全彩漫天烟花盛放 · 初雪映辉';
     } else if (!calligraphy.isCompleted) {
         stageText.textContent = '星光执笔 · 3D 天幕手写祝福';
     } else {
         stageText.textContent = '双击放烟花 · 点弯月唤雪橇 · 点小猫小狗对话 · 点礼盒拆信笺';
+    }
+
+    if (fireworks.style === 'disney' && TIMELINE.curtainOpened && !fireworks.openingStarted && t < 9.5) {
+        fireworks.startOpeningShow();
     }
 
     if (!TIMELINE.grandVolleyFired && t >= 10.05) {
