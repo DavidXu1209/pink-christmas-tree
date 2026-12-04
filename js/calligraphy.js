@@ -103,9 +103,9 @@ export class CalligraphyAndWandOverlay {
 
         // Scale 3D foreground banner slightly on narrow portrait screens so it fits comfortably
         const isPortrait = this.width < this.height;
-        const s = isPortrait ? 0.80 : 1.0;
+        const s = isPortrait ? 1.22 : 1.38;
         this.skyMesh.scale.set(s, s, s);
-        this.skyMesh.position.y = isPortrait ? -8.55 : -8.15;
+        this.skyMesh.position.y = isPortrait ? -8.15 : -7.85;
     }
 
     get totalCount() {
@@ -448,7 +448,7 @@ export class CalligraphyAndWandOverlay {
         this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
         this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
         this.skyMesh.rotation.y = THREE.MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-        this.skyMesh.position.y = (this.width < this.height ? -8.55 : -8.15) + Math.sin(elapsed * 1.5) * 0.06;
+        this.skyMesh.position.y = (this.width < this.height ? -8.15 : -7.85) + Math.sin(elapsed * 1.5) * 0.06;
 
         // 2. Advance stroke-by-stroke 3D sky handwriting
         let activePenTip = null;

@@ -25413,9 +25413,9 @@
       this.canvas.style.width = `${this.width}px`;
       this.canvas.style.height = `${this.height}px`;
       const isPortrait = this.width < this.height;
-      const s = isPortrait ? 0.8 : 1;
+      const s = isPortrait ? 1.22 : 1.38;
       this.skyMesh.scale.set(s, s, s);
-      this.skyMesh.position.y = isPortrait ? -8.55 : -8.15;
+      this.skyMesh.position.y = isPortrait ? -8.15 : -7.85;
     }
     get totalCount() {
       return this.strokePoints.length + this.flourishPoints.length;
@@ -25709,7 +25709,7 @@
       this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
       this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
       this.skyMesh.rotation.y = MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-      this.skyMesh.position.y = (this.width < this.height ? -8.55 : -8.15) + Math.sin(elapsed * 1.5) * 0.06;
+      this.skyMesh.position.y = (this.width < this.height ? -8.15 : -7.85) + Math.sin(elapsed * 1.5) * 0.06;
       let activePenTip = null;
       let dirty3D = false;
       if (this.isWriting && this.totalCount > 0) {
