@@ -794,4 +794,13 @@ input[type="range"] {
         width: 176px;
     }
     #gesture-canvas { height: 112px; }
+    .dev-hidden-btn {
+        display: inline-flex !important;
+    }
+}
+
+@media (hover: none) and (pointer: coarse) {
+    .dev-hidden-btn {
+        display: inline-flex !important;
+    }
 }
