@@ -41,11 +41,12 @@ const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerH
 
 const renderer = new THREE.WebGLRenderer({
     antialias: true,
-    powerPreference: 'high-performance',
-    preserveDrawingBuffer: true
+    alpha: false,
+    stencil: false,
+    preserveDrawingBuffer: false
 });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 container.appendChild(renderer.domElement);
@@ -85,7 +86,7 @@ const bloomPass = new UnrealBloomPass(
     0.48  // threshold
 );
 const composer = new EffectComposer(renderer);
-composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(renderPass);
 composer.addPass(bloomPass);
@@ -826,17 +827,18 @@ window.addEventListener('keydown', (e) => {
     }
 });
 
-let lastCanvasW = 0;
-let lastCanvasH = 0;
-window.addEventListener('resize', () => {
+let appliedCanvasW = 0;
+let appliedCanvasH = 0;
+let resizeTimer = 0;
+function applyCanvasSize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (w === lastCanvasW && h === lastCanvasH) return;
-    lastCanvasW = w;
-    lastCanvasH = h;
+    if (Math.abs(w - appliedCanvasW) < 16 && Math.abs(h - appliedCanvasH) < 16) return;
+    appliedCanvasW = w;
+    appliedCanvasH = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = Math.min(window.devicePixelRatio || 1, w < 800 ? 1.25 : 2);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
     composer.setPixelRatio(pr);
@@ -847,7 +849,15 @@ window.addEventListener('resize', () => {
     lakeAndGifts.onResize(w, h);
     fireworks.onResize();
     calligraphy.resize();
-});
+}
+function scheduleCanvasSize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(applyCanvasSize, 200);
+}
+window.addEventListener('resize', scheduleCanvasSize);
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', scheduleCanvasSize);
+}
 
 // --- One-Take Cinematic Camera Trajectory ---
 function updateCinematicCamera(t, dt) {

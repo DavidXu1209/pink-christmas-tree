@@ -29891,11 +29891,12 @@
   var camera = new PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 360);
   var renderer = new WebGLRenderer({
     antialias: true,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: true
+    alpha: false,
+    stencil: false,
+    preserveDrawingBuffer: false
   });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   container.appendChild(renderer.domElement);
@@ -29930,7 +29931,7 @@
     // threshold
   );
   var composer = new EffectComposer(renderer);
-  composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
   composer.setSize(window.innerWidth, window.innerHeight);
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
@@ -30570,17 +30571,18 @@
       controlDrawer.classList.remove("open");
     }
   });
-  var lastCanvasW = 0;
-  var lastCanvasH = 0;
-  window.addEventListener("resize", () => {
+  var appliedCanvasW = 0;
+  var appliedCanvasH = 0;
+  var resizeTimer = 0;
+  function applyCanvasSize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    if (w === lastCanvasW && h === lastCanvasH) return;
-    lastCanvasW = w;
-    lastCanvasH = h;
+    if (Math.abs(w - appliedCanvasW) < 16 && Math.abs(h - appliedCanvasH) < 16) return;
+    appliedCanvasW = w;
+    appliedCanvasH = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = Math.min(window.devicePixelRatio || 1, w < 800 ? 1.25 : 2);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
     composer.setPixelRatio(pr);
@@ -30591,7 +30593,15 @@
     lakeAndGifts.onResize(w, h);
     fireworks.onResize();
     calligraphy.resize();
-  });
+  }
+  function scheduleCanvasSize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(applyCanvasSize, 200);
+  }
+  window.addEventListener("resize", scheduleCanvasSize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleCanvasSize);
+  }
   function updateCinematicCamera(t, dt) {
     if (!TIMELINE.cameraChoreoActive || TIMELINE.userInteractingCamera) return;
     const isPortrait = window.innerWidth < window.innerHeight;
