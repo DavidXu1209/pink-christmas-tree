@@ -535,20 +535,51 @@ export class PinkFireworksSystem {
         }
     }
 
+    _queueGroundBurst(delay, x, y, type, scale, paletteIdx, z = -4) {
+        this.scheduledVolley.push({
+            timer: delay,
+            opts: {
+                startX: x,
+                startY: -12.0,
+                startZ: 6.5,
+                targetX: x * 0.82,
+                targetY: y,
+                targetZ: z,
+                type,
+                scale,
+                paletteIdx
+            }
+        });
+    }
+
     startOpeningShow() {
         if (this.style !== 'disney' || this.openingStarted) return;
         this.openingStarted = true;
-        this._queueInstant(0.15, 0, 6.2, -1, 'FAN', 1.05);
-        this._queueInstant(2.7, 0, 7.4, -1, 'BOUQUET', 1.0);
-        this._queueInstant(5.4, -6, 8, -2, 'COMET', 0.9);
-        this._queueInstant(6.2, 7, 8.2, -2, 'COMET', 0.9);
-        this._queueInstant(7.8, 0, 6.4, -1, 'FAN', 0.92);
+        const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+            this._queueGroundBurst(delay, x, y, type, scale, paletteIdx, z);
+        };
+        q(0.2, -15, 11.4, 'PEONY', 1.02, 2);
+        q(1.7, 15, 12.2, 'WILLOW', 1.08, 0);
+        q(3.2, -16, 12.8, 'PALM', 1.05, 1);
+        q(4.6, 0, 13.2, 'HEART', 1.08, 3, -2);
+        q(6.0, 14, 11.6, 'PEONY', 1.0, 4);
+        q(7.4, -12, 12.6, 'CROWN', 1.02, 5);
+        q(8.8, 11, 11.8, 'PEONY', 0.98, 0);
     }
 
     _scheduleSyncedFinale() {
-        this._queueInstant(0.00, 0, 8, -2, 'CURTAIN', 1.15);
-        this._queueInstant(0.06, 0, 7.2, -1, 'BOUQUET', 1.12);
-        this._queueInstant(0.12, 0, 6.2, -1, 'FAN', 1.08);
+        const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+            this._queueGroundBurst(delay, x, y, type, scale, paletteIdx, z);
+        };
+        q(0.00, -16, 12.4, 'WILLOW', 1.22, 0);
+        q(0.04, 16, 12.5, 'WILLOW', 1.22, 0);
+        q(0.08, -12, 11.2, 'PEONY', 1.12, 2);
+        q(0.12, 12, 11.3, 'PEONY', 1.12, 3);
+        q(0.18, -18, 13.2, 'PALM', 1.12, 1);
+        q(0.22, 18, 13.3, 'PALM', 1.12, 4);
+        q(0.28, 0, 13.6, 'HEART', 1.18, 3, -2);
+        q(0.34, -8, 12.8, 'CROWN', 1.08, 5);
+        q(0.40, 8, 12.6, 'PEONY', 1.05, 0);
     }
 
     triggerGrandVolley() {
@@ -770,7 +801,7 @@ export class PinkFireworksSystem {
                 const startZ = -19 - Math.random() * 12;
                 const targetY = 8.5 + Math.random() * 10.5;
                 const disney = this.style === 'disney';
-                const types = disney ? ['WILLOW', 'PEONY', 'PALM'] : ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
+                const types = disney ? ['WILLOW', 'PEONY', 'PALM', 'HEART', 'CROWN'] : ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
                 const type = types[Math.floor(Math.random() * types.length)];
                 this.launchRocket({
                     startX,
@@ -800,7 +831,7 @@ export class PinkFireworksSystem {
             r.y = THREE.MathUtils.lerp(r.sy, r.ty, ease);
             r.z = THREE.MathUtils.lerp(r.sz, r.tz, ease);
 
-            const trailCount = this.style === 'disney' ? 6 : 3;
+            const trailCount = this.style === 'disney' ? 10 : 3;
             for (let k = 0; k < trailCount; k++) {
                 const f = k / trailCount;
                 const sx = THREE.MathUtils.lerp(prevX, r.x, f);
@@ -808,13 +839,13 @@ export class PinkFireworksSystem {
                 const sz = THREE.MathUtils.lerp(prevZ, r.z, f);
                 this._spawnSpark(
                     sx, sy, sz,
-                    (Math.random() - 0.5) * 0.9,
-                    -1.4 - Math.random() * 1.2,
-                    (Math.random() - 0.5) * 0.9,
+                    (Math.random() - 0.5) * 0.7,
+                    -0.6 - Math.random() * 0.8,
+                    (Math.random() - 0.5) * 0.7,
                     trailGold, r.palette[1],
-                    (this.style === 'disney' ? 1.65 : 1.25) * Math.max(0.75, r.scale),
-                    (this.style === 'disney' ? 0.52 : 0.30) + Math.random() * 0.18,
-                    0.92, 2.0, 0.3, 0.85
+                    (this.style === 'disney' ? 3.4 : 1.25) * Math.max(0.75, r.scale),
+                    (this.style === 'disney' ? 0.95 : 0.30) + Math.random() * 0.2,
+                    0.96, 1.2, 0.35, 0.95
                 );
             }
 
