@@ -1423,6 +1423,8 @@ export class PinkParticleChristmasTree {
         const cPink = new THREE.Color('#ff6eb4');
         const cCyan = new THREE.Color('#7dd3fc');
         const cGold = new THREE.Color('#fcd34d');
+        const cSnow = new THREE.Color('#f7fbff');
+        const cIce = new THREE.Color('#dbeafe');
 
         for (let i = 0; i < GROUND_PARTICLE_COUNT; i++) {
             // Organic snow-glint stardust scattered naturally across the snowfield (no concentric rings, no center trunk glare!)
@@ -1436,7 +1438,9 @@ export class PinkParticleChristmasTree {
             positions[i * 3 + 2] = Math.sin(ang) * baseR;
 
             sizes[i] = (0.34 + Math.random() * 0.42) * (1.10 - baseR / 36);
-            const col = i % 3 === 0 ? cGold : (i % 3 === 1 ? cPink : cCyan);
+            const col = this.evergreen
+                ? (i % 4 === 0 ? cIce : cSnow)
+                : (i % 3 === 0 ? cGold : (i % 3 === 1 ? cPink : cCyan));
             colors[i * 3] = col.r;
             colors[i * 3 + 1] = col.g;
             colors[i * 3 + 2] = col.b;
@@ -1477,6 +1481,7 @@ export class PinkParticleChristmasTree {
         const cIceWhite = new THREE.Color('#f0f9ff');
         const cSakura = new THREE.Color('#ffd6e8');
         const cGold = new THREE.Color('#fef3c7');
+        const cCool = new THREE.Color('#e8f1fb');
 
         for (let i = 0; i < SNOW_PARTICLE_COUNT; i++) {
             this.snowPositions[i * 3] = (Math.random() - 0.5) * 90;
@@ -1489,7 +1494,9 @@ export class PinkParticleChristmasTree {
             sizes[i] = isBokeh ? (1.35 + Math.random() * 0.85) : (0.42 + Math.random() * 0.68);
 
             const r = Math.random();
-            const col = r < 0.58 ? cIceWhite : (r < 0.85 ? cSakura : cGold);
+            const col = this.evergreen
+                ? (r < 0.86 ? cIceWhite : cCool)
+                : (r < 0.58 ? cIceWhite : (r < 0.85 ? cSakura : cGold));
             colors[i * 3] = col.r;
             colors[i * 3 + 1] = col.g;
             colors[i * 3 + 2] = col.b;

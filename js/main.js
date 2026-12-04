@@ -140,7 +140,7 @@ if (SITE.evergreen || SITE.colorful) {
     tree.setGlowBoost(0.52);
 }
 const fireworks = new PinkFireworksSystem(scene, audio, {
-    style: SITE.colorful ? 'classic' : 'disney'
+    style: SITE.id === 'princess' ? 'disney' : 'classic'
 });
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
 
@@ -926,8 +926,9 @@ window.__PINK_XMAS__ = {
         controls.update();
         if (t >= 10.05 && !TIMELINE.grandVolleyFired) {
             TIMELINE.grandVolleyFired = true;
-            fireworks.triggerGrandVolley();
-            fireworks.ambientEnabled = true;
+            const showOver = fireworks.style !== 'disney' || t >= 10.05 + fireworks.showDuration;
+            if (!showOver) fireworks.triggerGrandVolley();
+            if (showOver) fireworks.ambientEnabled = true;
         }
         if (t >= 11.55 && !TIMELINE.writingStarted) {
             TIMELINE.writingStarted = true;
@@ -974,6 +975,8 @@ function animate() {
     } else if (t < 9.9) {
         const pct = Math.min(99, Math.floor(((t - 0.2) / 9.8) * 100));
         stageText.textContent = `极光星河筑树中 · ${pct}%`;
+    } else if (fireworks.style === 'disney' && t < 10.05 + fireworks.showDuration) {
+        stageText.textContent = fireworks.chapterAt(t - 10.05);
     } else if (t < 11.55) {
         stageText.textContent = '全彩漫天烟花盛放 · 初雪映辉';
     } else if (!calligraphy.isCompleted) {
@@ -985,11 +988,14 @@ function animate() {
     if (!TIMELINE.grandVolleyFired && t >= 10.05) {
         TIMELINE.grandVolleyFired = true;
         fireworks.triggerGrandVolley();
+        const ambientDelay = fireworks.style === 'disney'
+            ? fireworks.showDuration * 1000 + 1200
+            : 2600;
         setTimeout(() => {
             if (TIMELINE.grandVolleyFired) {
                 fireworks.ambientEnabled = true;
             }
-        }, 2600);
+        }, ambientDelay);
     }
 
     if (!TIMELINE.writingStarted && t >= 11.55) {

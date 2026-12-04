@@ -24458,7 +24458,8 @@
     [new Color("#ffffff"), new Color("#e2e8f0"), new Color("#94a3b8"), new Color("#fde68a")],
     [new Color("#dbeafe"), new Color("#2563eb"), new Color("#1e3a8a"), new Color("#93c5fd")],
     [new Color("#fecaca"), new Color("#dc2626"), new Color("#7f1d1d"), new Color("#fde68a")],
-    [new Color("#d1fae5"), new Color("#059669"), new Color("#064e3b"), new Color("#fde68a")]
+    [new Color("#d1fae5"), new Color("#059669"), new Color("#064e3b"), new Color("#fde68a")],
+    [new Color("#ede9fe"), new Color("#7c3aed"), new Color("#4c1d95"), new Color("#ddd6fe")]
   ];
   var PALETTES = [
     // 0: Iconic Nordic Periwinkle-Violet & Lavender-Ice Chrysanthemum (Reference Homage!)
@@ -24479,6 +24480,17 @@
       this.scene = scene2;
       this.audio = audioEngine;
       this.style = options.style || "classic";
+      this.showDuration = this.style === "disney" ? 78 : 4;
+      this.momentousChapters = this.style === "disney" ? [
+        { t: 0, label: "\u5E8F\u7AE0 \xB7 \u661F\u68A6\u521D\u4EAE" },
+        { t: 6, label: "\u65F6\u95F4\u5F00\u59CB" },
+        { t: 16, label: "\u751F\u547D\u65F6\u5149" },
+        { t: 28, label: "\u6539\u53D8\u4E4B\u65F6" },
+        { t: 40, label: "\u65F6\u95F4\u9759\u6B62" },
+        { t: 52, label: "\u65F6\u95F4\u8003\u9A8C" },
+        { t: 60, label: "\u94ED\u8BB0\u4E4B\u65F6" },
+        { t: 68, label: "\u7EC8\u7AE0 \xB7 \u661F\u68A6\u9F50\u653E" }
+      ] : [];
       this.rockets = [];
       this.scheduledVolley = [];
       this.ambientEnabled = false;
@@ -24653,7 +24665,7 @@
           dz * maxSpeed * velScale,
           cStart,
           cEnd,
-          (1.55 - frac * 0.7) * sizeScale,
+          (2.35 - frac * 0.85) * sizeScale,
           baseLife * (1 - frac * 0.1),
           drag,
           gravity,
@@ -24663,7 +24675,7 @@
       }
     }
     _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
-      const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+      const spokes = Math.floor((palm ? 64 : 96) * Math.min(scale, 1.35));
       const gravity = palm ? 8.2 : 7;
       const life = palm ? 2.8 : 3.15;
       for (let i = 0; i < spokes; i++) {
@@ -24689,14 +24701,14 @@
           dx,
           dy,
           dz,
-          (palm ? 12.4 : 11.2) * scale,
+          (palm ? 16.5 : 15.4) * scale,
           palette[0],
           palette[1],
           palette[2],
           scale,
           life,
           gravity,
-          0.982
+          0.99
         );
       }
       if (!palm) {
@@ -24723,7 +24735,7 @@
       }
     }
     _spawnDisneyPeony(x, y, z, scale, palette) {
-      const spokes = Math.floor(70 * Math.min(scale, 1.3));
+      const spokes = Math.floor(108 * Math.min(scale, 1.3));
       for (let i = 0; i < spokes; i++) {
         const u = (i + 0.5) / spokes;
         const ph = Math.acos(1 - 2 * u);
@@ -24735,14 +24747,14 @@
           Math.sin(ph) * Math.cos(th),
           Math.cos(ph),
           Math.sin(ph) * Math.sin(th),
-          12.2 * scale,
+          16.8 * scale,
           palette[0],
           palette[1],
           palette[2],
           scale,
-          2.6,
-          1.35,
-          0.968
+          3.1,
+          1.15,
+          0.99
         );
       }
     }
@@ -24786,17 +24798,78 @@
         this.audio.playFireworkLaunch();
       }
     }
+    chapterAt(showTime) {
+      const chapters = this.momentousChapters;
+      if (!chapters || chapters.length === 0) return "";
+      let label = chapters[0].label;
+      for (let i = 0; i < chapters.length; i++) {
+        if (showTime >= chapters[i].t) label = chapters[i].label;
+      }
+      return label;
+    }
+    _queueSkyShell(delay, x, y, z, type, scale, paletteIdx) {
+      this.scheduledVolley.push({
+        timer: delay,
+        opts: {
+          startX: x * 0.55,
+          startY: -12.2,
+          startZ: 7,
+          targetX: x,
+          targetY: y,
+          targetZ: z,
+          type,
+          scale,
+          paletteIdx
+        }
+      });
+    }
+    _scheduleMomentous() {
+      const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+        this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+      };
+      q(0.4, -14, 10.6, "PEONY", 0.92, 0);
+      q(2.4, 14, 10.8, "PEONY", 0.88, 1);
+      q(6.6, -12, 11.2, "PEONY", 0.9, 1);
+      q(9.2, 12, 11.3, "PEONY", 0.9, 0);
+      q(12.4, -7, 12, "WILLOW", 0.82, 0, -3);
+      q(16.2, -16, 11, "PEONY", 1, 2);
+      q(17.8, 16, 11.2, "PEONY", 1, 4);
+      q(20, -13, 12.4, "PEONY", 0.95, 0);
+      q(22.2, 13, 12.2, "PEONY", 0.95, 1);
+      q(24.6, -16, 10.8, "PEONY", 0.92, 2);
+      q(25.4, 16, 10.9, "PEONY", 0.92, 4);
+      q(28.2, -17, 12.6, "PALM", 1.15, 0);
+      q(28.8, 17, 12.8, "PALM", 1.15, 1);
+      q(31.4, -15, 13.2, "PALM", 1.1, 0);
+      q(32, 15, 13.3, "PALM", 1.1, 1);
+      q(34.6, 0, 12.6, "PEONY", 1.05, 0, -2);
+      q(36.8, -18, 12.4, "PALM", 1.05, 0);
+      q(37.4, 18, 12.5, "PALM", 1.05, 1);
+      q(40.6, 0, 13, "HEART", 1.18, 3, -2);
+      q(43.4, -13, 12.2, "WILLOW", 1.15, 0);
+      q(46.2, 13, 12.3, "WILLOW", 1.15, 0);
+      q(49.2, 0, 12.8, "HEART", 1.05, 0, -2);
+      q(52.2, -15, 11.6, "PEONY", 1.05, 3);
+      q(52.8, 15, 11.7, "PEONY", 1.05, 5);
+      q(55.2, -12, 12.6, "PEONY", 1, 5);
+      q(55.8, 12, 12.5, "PEONY", 1, 3);
+      q(57.8, -15, 11.2, "PEONY", 0.95, 1);
+      q(58.4, 15, 11.3, "PEONY", 0.95, 1);
+      q(60.6, -12, 12.4, "WILLOW", 1.28, 0);
+      q(63.8, 12, 12.5, "WILLOW", 1.28, 0);
+      q(68, -11, 12.8, "WILLOW", 1.3, 0, -3);
+      q(68.4, -16, 11, "PEONY", 1.05, 2);
+      q(68.8, 16, 11.1, "PEONY", 1.05, 3);
+      q(69.6, -18, 13, "PALM", 1.12, 0);
+      q(70, 18, 13.1, "PALM", 1.12, 1);
+      q(71, 0, 13.2, "HEART", 1.2, 0, -2);
+      q(72.2, 12, 12.4, "WILLOW", 1.2, 0);
+      q(73.4, -14, 11.4, "PEONY", 1, 1);
+      q(74, 14, 11.5, "PEONY", 1, 4);
+    }
     triggerGrandVolley() {
       if (this.style === "disney") {
-        const plan2 = [
-          { delay: 0, startX: 0, targetX: 0, targetY: 16.8, startZ: -20, type: "WILLOW", scale: 1.4, paletteIdx: 0, duration: 0.7 },
-          { delay: 0.08, startX: -16, targetX: -15, targetY: 13.6, startZ: -21, type: "PEONY", scale: 1.28, paletteIdx: 2, duration: 0.7 },
-          { delay: 0.12, startX: 16, targetX: 15, targetY: 13.9, startZ: -21, type: "PEONY", scale: 1.28, paletteIdx: 3, duration: 0.7 },
-          { delay: 0.22, startX: -22, targetX: -20, targetY: 18.2, startZ: -23, type: "PALM", scale: 1.22, paletteIdx: 0, duration: 0.7 },
-          { delay: 0.26, startX: 22, targetX: 20, targetY: 18.4, startZ: -23, type: "PALM", scale: 1.22, paletteIdx: 1, duration: 0.7 },
-          { delay: 0.34, startX: 0, targetX: 0, targetY: 19.6, startZ: -18, type: "HEART", scale: 1.15, paletteIdx: 3, duration: 0.7 }
-        ];
-        plan2.forEach((item) => this.scheduledVolley.push({ timer: item.delay, opts: item }));
+        this._scheduleMomentous();
         return;
       }
       const plan = [
@@ -25201,7 +25274,7 @@
       const isPortrait = this.width < this.height;
       const s = isPortrait ? 0.8 : 1;
       this.skyMesh.scale.set(s, s, s);
-      this.skyMesh.position.y = isPortrait ? -10.55 : -10.15;
+      this.skyMesh.position.y = isPortrait ? -8.55 : -8.15;
     }
     get totalCount() {
       return this.strokePoints.length + this.flourishPoints.length;
@@ -25495,7 +25568,7 @@
       this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
       this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
       this.skyMesh.rotation.y = MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-      this.skyMesh.position.y = (this.width < this.height ? -11.35 : -11.05) + Math.sin(elapsed * 1.5) * 0.06;
+      this.skyMesh.position.y = (this.width < this.height ? -8.55 : -8.15) + Math.sin(elapsed * 1.5) * 0.06;
       let activePenTip = null;
       let dirty3D = false;
       if (this.isWriting && this.totalCount > 0) {
@@ -26967,6 +27040,8 @@
       const cPink = new Color("#ff6eb4");
       const cCyan = new Color("#7dd3fc");
       const cGold = new Color("#fcd34d");
+      const cSnow = new Color("#f7fbff");
+      const cIce = new Color("#dbeafe");
       for (let i = 0; i < GROUND_PARTICLE_COUNT; i++) {
         const baseR = 5.6 + Math.pow(Math.random(), 0.82) * 19.5;
         const ang = Math.random() * Math.PI * 2;
@@ -26976,7 +27051,7 @@
         positions[i * 3 + 1] = -12.12 + Math.random() * 0.14;
         positions[i * 3 + 2] = Math.sin(ang) * baseR;
         sizes[i] = (0.34 + Math.random() * 0.42) * (1.1 - baseR / 36);
-        const col = i % 3 === 0 ? cGold : i % 3 === 1 ? cPink : cCyan;
+        const col = this.evergreen ? i % 4 === 0 ? cIce : cSnow : i % 3 === 0 ? cGold : i % 3 === 1 ? cPink : cCyan;
         colors[i * 3] = col.r;
         colors[i * 3 + 1] = col.g;
         colors[i * 3 + 2] = col.b;
@@ -27012,6 +27087,7 @@
       const cIceWhite = new Color("#f0f9ff");
       const cSakura = new Color("#ffd6e8");
       const cGold = new Color("#fef3c7");
+      const cCool = new Color("#e8f1fb");
       for (let i = 0; i < SNOW_PARTICLE_COUNT; i++) {
         this.snowPositions[i * 3] = (Math.random() - 0.5) * 90;
         this.snowPositions[i * 3 + 1] = -18 + Math.random() * 58;
@@ -27021,7 +27097,7 @@
         const isBokeh = i % 14 === 0;
         sizes[i] = isBokeh ? 1.35 + Math.random() * 0.85 : 0.42 + Math.random() * 0.68;
         const r = Math.random();
-        const col = r < 0.58 ? cIceWhite : r < 0.85 ? cSakura : cGold;
+        const col = this.evergreen ? r < 0.86 ? cIceWhite : cCool : r < 0.58 ? cIceWhite : r < 0.85 ? cSakura : cGold;
         colors[i * 3] = col.r;
         colors[i * 3 + 1] = col.g;
         colors[i * 3 + 2] = col.b;
@@ -29762,7 +29838,7 @@
     tree.setGlowBoost(0.52);
   }
   var fireworks = new PinkFireworksSystem(scene, audio, {
-    style: SITE.colorful ? "classic" : "disney"
+    style: SITE.id === "princess" ? "disney" : "classic"
   });
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
@@ -30441,8 +30517,9 @@
       controls.update();
       if (t >= 10.05 && !TIMELINE.grandVolleyFired) {
         TIMELINE.grandVolleyFired = true;
-        fireworks.triggerGrandVolley();
-        fireworks.ambientEnabled = true;
+        const showOver = fireworks.style !== "disney" || t >= 10.05 + fireworks.showDuration;
+        if (!showOver) fireworks.triggerGrandVolley();
+        if (showOver) fireworks.ambientEnabled = true;
       }
       if (t >= 11.55 && !TIMELINE.writingStarted) {
         TIMELINE.writingStarted = true;
@@ -30482,6 +30559,8 @@
     } else if (t < 9.9) {
       const pct = Math.min(99, Math.floor((t - 0.2) / 9.8 * 100));
       stageText.textContent = `\u6781\u5149\u661F\u6CB3\u7B51\u6811\u4E2D \xB7 ${pct}%`;
+    } else if (fireworks.style === "disney" && t < 10.05 + fireworks.showDuration) {
+      stageText.textContent = fireworks.chapterAt(t - 10.05);
     } else if (t < 11.55) {
       stageText.textContent = "\u5168\u5F69\u6F2B\u5929\u70DF\u82B1\u76DB\u653E \xB7 \u521D\u96EA\u6620\u8F89";
     } else if (!calligraphy.isCompleted) {
@@ -30492,11 +30571,12 @@
     if (!TIMELINE.grandVolleyFired && t >= 10.05) {
       TIMELINE.grandVolleyFired = true;
       fireworks.triggerGrandVolley();
+      const ambientDelay = fireworks.style === "disney" ? fireworks.showDuration * 1e3 + 1200 : 2600;
       setTimeout(() => {
         if (TIMELINE.grandVolleyFired) {
           fireworks.ambientEnabled = true;
         }
-      }, 2600);
+      }, ambientDelay);
     }
     if (!TIMELINE.writingStarted && t >= 11.55) {
       TIMELINE.writingStarted = true;

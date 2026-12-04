@@ -66,7 +66,8 @@ const DISNEY_PALETTES = [
     [new THREE.Color('#ffffff'), new THREE.Color('#e2e8f0'), new THREE.Color('#94a3b8'), new THREE.Color('#fde68a')],
     [new THREE.Color('#dbeafe'), new THREE.Color('#2563eb'), new THREE.Color('#1e3a8a'), new THREE.Color('#93c5fd')],
     [new THREE.Color('#fecaca'), new THREE.Color('#dc2626'), new THREE.Color('#7f1d1d'), new THREE.Color('#fde68a')],
-    [new THREE.Color('#d1fae5'), new THREE.Color('#059669'), new THREE.Color('#064e3b'), new THREE.Color('#fde68a')]
+    [new THREE.Color('#d1fae5'), new THREE.Color('#059669'), new THREE.Color('#064e3b'), new THREE.Color('#fde68a')],
+    [new THREE.Color('#ede9fe'), new THREE.Color('#7c3aed'), new THREE.Color('#4c1d95'), new THREE.Color('#ddd6fe')]
 ];
 
 const PALETTES = [
@@ -89,6 +90,17 @@ export class PinkFireworksSystem {
         this.scene = scene;
         this.audio = audioEngine;
         this.style = options.style || 'classic';
+        this.showDuration = this.style === 'disney' ? 78 : 4;
+        this.momentousChapters = this.style === 'disney' ? [
+            { t: 0, label: '序章 · 星梦初亮' },
+            { t: 6, label: '时间开始' },
+            { t: 16, label: '生命时光' },
+            { t: 28, label: '改变之时' },
+            { t: 40, label: '时间静止' },
+            { t: 52, label: '时间考验' },
+            { t: 60, label: '铭记之时' },
+            { t: 68, label: '终章 · 星梦齐放' }
+        ] : [];
 
         this.rockets = [];
         this.scheduledVolley = [];
@@ -272,7 +284,7 @@ export class PinkFireworksSystem {
                 dy * maxSpeed * velScale,
                 dz * maxSpeed * velScale,
                 cStart, cEnd,
-                (1.55 - frac * 0.7) * sizeScale,
+                (2.35 - frac * 0.85) * sizeScale,
                 baseLife * (1.0 - frac * 0.1),
                 drag, gravity,
                 b === 0 ? 0.55 + Math.random() * 0.4 : 0.15,
@@ -282,7 +294,7 @@ export class PinkFireworksSystem {
     }
 
     _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
-        const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+        const spokes = Math.floor((palm ? 64 : 96) * Math.min(scale, 1.35));
         const gravity = palm ? 8.2 : 7.0;
         const life = palm ? 2.8 : 3.15;
         for (let i = 0; i < spokes; i++) {
@@ -303,9 +315,9 @@ export class PinkFireworksSystem {
             }
             this._spawnLightSpoke(
                 x, y, z, dx, dy, dz,
-                (palm ? 12.4 : 11.2) * scale,
+                (palm ? 16.5 : 15.4) * scale,
                 palette[0], palette[1], palette[2],
-                scale, life, gravity, 0.982
+                scale, life, gravity, 0.99
             );
         }
         if (!palm) {
@@ -326,7 +338,7 @@ export class PinkFireworksSystem {
     }
 
     _spawnDisneyPeony(x, y, z, scale, palette) {
-        const spokes = Math.floor(70 * Math.min(scale, 1.3));
+        const spokes = Math.floor(108 * Math.min(scale, 1.3));
         for (let i = 0; i < spokes; i++) {
             const u = (i + 0.5) / spokes;
             const ph = Math.acos(1 - 2 * u);
@@ -336,9 +348,9 @@ export class PinkFireworksSystem {
                 Math.sin(ph) * Math.cos(th),
                 Math.cos(ph),
                 Math.sin(ph) * Math.sin(th),
-                12.2 * scale,
+                16.8 * scale,
                 palette[0], palette[1], palette[2],
-                scale, 2.6, 1.35, 0.968
+                scale, 3.1, 1.15, 0.99
             );
         }
     }
@@ -380,17 +392,93 @@ export class PinkFireworksSystem {
         }
     }
 
+    chapterAt(showTime) {
+        const chapters = this.momentousChapters;
+        if (!chapters || chapters.length === 0) return '';
+        let label = chapters[0].label;
+        for (let i = 0; i < chapters.length; i++) {
+            if (showTime >= chapters[i].t) label = chapters[i].label;
+        }
+        return label;
+    }
+
+    _queueSkyShell(delay, x, y, z, type, scale, paletteIdx) {
+        this.scheduledVolley.push({
+            timer: delay,
+            opts: {
+                startX: x * 0.55,
+                startY: -12.2,
+                startZ: 7,
+                targetX: x,
+                targetY: y,
+                targetZ: z,
+                type,
+                scale,
+                paletteIdx
+            }
+        });
+    }
+
+    _scheduleMomentous() {
+        // Compressed staging of Hong Kong Disneyland "Momentous" (星梦光影之旅).
+        // Official order: prologue, Time Begins, Time of Your Life, Time for Change,
+        // Time Stands Still, Test of Time, Time to Remember, finale.
+        // Shells burst beside and in front of the crown so they stay in frame.
+        const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+            this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+        };
+        // Prologue — quiet gold and white, like the castle first waking up
+        q(0.4, -14, 10.6, 'PEONY', 0.92, 0);
+        q(2.4, 14, 10.8, 'PEONY', 0.88, 1);
+        // Time Begins — tender, sparse
+        q(6.6, -12, 11.2, 'PEONY', 0.9, 1);
+        q(9.2, 12, 11.3, 'PEONY', 0.9, 0);
+        q(12.4, -7, 12.0, 'WILLOW', 0.82, 0, -3);
+        // Time of Your Life — color and play
+        q(16.2, -16, 11.0, 'PEONY', 1.0, 2);
+        q(17.8, 16, 11.2, 'PEONY', 1.0, 4);
+        q(20.0, -13, 12.4, 'PEONY', 0.95, 0);
+        q(22.2, 13, 12.2, 'PEONY', 0.95, 1);
+        q(24.6, -16, 10.8, 'PEONY', 0.92, 2);
+        q(25.4, 16, 10.9, 'PEONY', 0.92, 4);
+        // Time for Change — the pyro chapter, palms climbing the sides
+        q(28.2, -17, 12.6, 'PALM', 1.15, 0);
+        q(28.8, 17, 12.8, 'PALM', 1.15, 1);
+        q(31.4, -15, 13.2, 'PALM', 1.1, 0);
+        q(32.0, 15, 13.3, 'PALM', 1.1, 1);
+        q(34.6, 0, 12.6, 'PEONY', 1.05, 0, -2);
+        q(36.8, -18, 12.4, 'PALM', 1.05, 0);
+        q(37.4, 18, 12.5, 'PALM', 1.05, 1);
+        // Time Stands Still — hearts, then slow gold willows
+        q(40.6, 0, 13.0, 'HEART', 1.18, 3, -2);
+        q(43.4, -13, 12.2, 'WILLOW', 1.15, 0);
+        q(46.2, 13, 12.3, 'WILLOW', 1.15, 0);
+        q(49.2, 0, 12.8, 'HEART', 1.05, 0, -2);
+        // Test of Time — sharp crimson and violet, then the turn back to white
+        q(52.2, -15, 11.6, 'PEONY', 1.05, 3);
+        q(52.8, 15, 11.7, 'PEONY', 1.05, 5);
+        q(55.2, -12, 12.6, 'PEONY', 1.0, 5);
+        q(55.8, 12, 12.5, 'PEONY', 1.0, 3);
+        q(57.8, -15, 11.2, 'PEONY', 0.95, 1);
+        q(58.4, 15, 11.3, 'PEONY', 0.95, 1);
+        // Time to Remember — two long gold curtains
+        q(60.6, -12, 12.4, 'WILLOW', 1.28, 0);
+        q(63.8, 12, 12.5, 'WILLOW', 1.28, 0);
+        // Finale — the barrage across the open sky
+        q(68.0, -11, 12.8, 'WILLOW', 1.3, 0, -3);
+        q(68.4, -16, 11.0, 'PEONY', 1.05, 2);
+        q(68.8, 16, 11.1, 'PEONY', 1.05, 3);
+        q(69.6, -18, 13.0, 'PALM', 1.12, 0);
+        q(70.0, 18, 13.1, 'PALM', 1.12, 1);
+        q(71.0, 0, 13.2, 'HEART', 1.2, 0, -2);
+        q(72.2, 12, 12.4, 'WILLOW', 1.2, 0);
+        q(73.4, -14, 11.4, 'PEONY', 1.0, 1);
+        q(74.0, 14, 11.5, 'PEONY', 1.0, 4);
+    }
+
     triggerGrandVolley() {
         if (this.style === 'disney') {
-            const plan = [
-                { delay: 0.00, startX: 0, targetX: 0, targetY: 16.8, startZ: -20, type: 'WILLOW', scale: 1.40, paletteIdx: 0, duration: 0.70 },
-                { delay: 0.08, startX: -16, targetX: -15, targetY: 13.6, startZ: -21, type: 'PEONY', scale: 1.28, paletteIdx: 2, duration: 0.70 },
-                { delay: 0.12, startX: 16, targetX: 15, targetY: 13.9, startZ: -21, type: 'PEONY', scale: 1.28, paletteIdx: 3, duration: 0.70 },
-                { delay: 0.22, startX: -22, targetX: -20, targetY: 18.2, startZ: -23, type: 'PALM', scale: 1.22, paletteIdx: 0, duration: 0.70 },
-                { delay: 0.26, startX: 22, targetX: 20, targetY: 18.4, startZ: -23, type: 'PALM', scale: 1.22, paletteIdx: 1, duration: 0.70 },
-                { delay: 0.34, startX: 0, targetX: 0, targetY: 19.6, startZ: -18, type: 'HEART', scale: 1.15, paletteIdx: 3, duration: 0.70 }
-            ];
-            plan.forEach(item => this.scheduledVolley.push({ timer: item.delay, opts: item }));
+            this._scheduleMomentous();
             return;
         }
         const plan = [

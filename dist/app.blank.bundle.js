@@ -24453,6 +24453,14 @@
     }
 `
   );
+  var DISNEY_PALETTES = [
+    [new Color("#fff6c8"), new Color("#fbbf24"), new Color("#b45309"), new Color("#fffbeb")],
+    [new Color("#ffffff"), new Color("#e2e8f0"), new Color("#94a3b8"), new Color("#fde68a")],
+    [new Color("#dbeafe"), new Color("#2563eb"), new Color("#1e3a8a"), new Color("#93c5fd")],
+    [new Color("#fecaca"), new Color("#dc2626"), new Color("#7f1d1d"), new Color("#fde68a")],
+    [new Color("#d1fae5"), new Color("#059669"), new Color("#064e3b"), new Color("#fde68a")],
+    [new Color("#ede9fe"), new Color("#7c3aed"), new Color("#4c1d95"), new Color("#ddd6fe")]
+  ];
   var PALETTES = [
     // 0: Iconic Nordic Periwinkle-Violet & Lavender-Ice Chrysanthemum (Reference Homage!)
     [new Color("#e9d5ff"), new Color("#a855f7"), new Color("#6366f1"), new Color("#67e8f9")],
@@ -24472,6 +24480,17 @@
       this.scene = scene2;
       this.audio = audioEngine;
       this.style = options.style || "classic";
+      this.showDuration = this.style === "disney" ? 78 : 4;
+      this.momentousChapters = this.style === "disney" ? [
+        { t: 0, label: "\u5E8F\u7AE0 \xB7 \u661F\u68A6\u521D\u4EAE" },
+        { t: 6, label: "\u65F6\u95F4\u5F00\u59CB" },
+        { t: 16, label: "\u751F\u547D\u65F6\u5149" },
+        { t: 28, label: "\u6539\u53D8\u4E4B\u65F6" },
+        { t: 40, label: "\u65F6\u95F4\u9759\u6B62" },
+        { t: 52, label: "\u65F6\u95F4\u8003\u9A8C" },
+        { t: 60, label: "\u94ED\u8BB0\u4E4B\u65F6" },
+        { t: 68, label: "\u7EC8\u7AE0 \xB7 \u661F\u68A6\u9F50\u653E" }
+      ] : [];
       this.rockets = [];
       this.scheduledVolley = [];
       this.ambientEnabled = false;
@@ -24622,6 +24641,123 @@
         );
       }
     }
+    // Six beads per spoke so a Disney willow stays inside the spark budget.
+    _spawnLightSpoke(x, y, z, dx, dy, dz, maxSpeed, cTip, cMid, cTail, sizeScale, baseLife, gravity, drag = 0.978) {
+      const BEADS = 6;
+      const cStart = new Color();
+      const cEnd = new Color();
+      for (let b = 0; b < BEADS; b++) {
+        const frac = b / (BEADS - 1);
+        const velScale = 1 - frac * 0.62;
+        if (frac < 0.3) {
+          cStart.copy(cTip).lerp(cMid, frac / 0.3);
+          cEnd.copy(cMid);
+        } else {
+          cStart.copy(cMid).lerp(cTail, (frac - 0.3) / 0.7);
+          cEnd.copy(cTail);
+        }
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          dx * maxSpeed * velScale,
+          dy * maxSpeed * velScale,
+          dz * maxSpeed * velScale,
+          cStart,
+          cEnd,
+          (1.55 - frac * 0.7) * sizeScale,
+          baseLife * (1 - frac * 0.1),
+          drag,
+          gravity,
+          b === 0 ? 0.55 + Math.random() * 0.4 : 0.15,
+          1 - frac * 0.35
+        );
+      }
+    }
+    _spawnDisneyCurtain(x, y, z, scale, palette, palm) {
+      const spokes = Math.floor((palm ? 48 : 80) * Math.min(scale, 1.35));
+      const gravity = palm ? 8.2 : 7;
+      const life = palm ? 2.8 : 3.15;
+      for (let i = 0; i < spokes; i++) {
+        let dx, dy, dz;
+        if (palm) {
+          const ph = i / spokes * 1.15;
+          const th = i * 2.399963;
+          dx = Math.sin(ph) * Math.cos(th);
+          dy = Math.cos(ph);
+          dz = Math.sin(ph) * Math.sin(th);
+        } else {
+          const u = (i + 0.5) / spokes;
+          const ph = Math.acos(1 - 2 * u);
+          const th = i * 2.399963;
+          dx = Math.sin(ph) * Math.cos(th);
+          dy = Math.cos(ph);
+          dz = Math.sin(ph) * Math.sin(th);
+        }
+        this._spawnLightSpoke(
+          x,
+          y,
+          z,
+          dx,
+          dy,
+          dz,
+          (palm ? 12.4 : 11.2) * scale,
+          palette[0],
+          palette[1],
+          palette[2],
+          scale,
+          life,
+          gravity,
+          0.982
+        );
+      }
+      if (!palm) {
+        for (let g = 0; g < 36; g++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.6 + Math.random() * 2.4;
+          this._spawnSpark(
+            x,
+            y,
+            z,
+            Math.cos(ang) * spd,
+            (Math.random() - 0.2) * spd,
+            Math.sin(ang) * spd * 0.6,
+            palette[0],
+            palette[2],
+            1.1 * scale,
+            3.4,
+            0.99,
+            5.2,
+            0.8,
+            0.7
+          );
+        }
+      }
+    }
+    _spawnDisneyPeony(x, y, z, scale, palette) {
+      const spokes = Math.floor(70 * Math.min(scale, 1.3));
+      for (let i = 0; i < spokes; i++) {
+        const u = (i + 0.5) / spokes;
+        const ph = Math.acos(1 - 2 * u);
+        const th = i * 2.399963;
+        this._spawnLightSpoke(
+          x,
+          y,
+          z,
+          Math.sin(ph) * Math.cos(th),
+          Math.cos(ph),
+          Math.sin(ph) * Math.sin(th),
+          12.2 * scale,
+          palette[0],
+          palette[1],
+          palette[2],
+          scale,
+          2.6,
+          1.35,
+          0.968
+        );
+      }
+    }
     launchRocket({
       startX = (Math.random() - 0.5) * 44,
       startY = -13.5,
@@ -24632,12 +24768,14 @@
       type = "PEONY",
       scale = 1,
       paletteIdx = Math.floor(Math.random() * PALETTES.length),
-      silent = false
+      silent = false,
+      duration = null
     } = {}) {
       const tx = targetX !== null ? targetX : startX + (Math.random() - 0.5) * 4.5;
       const tz = targetZ !== null ? targetZ : startZ;
-      const flightDuration = 0.8 + Math.random() * 0.24;
-      const pal = PALETTES[paletteIdx % PALETTES.length];
+      const flightDuration = duration != null ? duration : 0.8 + Math.random() * 0.24;
+      const table = this.style === "disney" ? DISNEY_PALETTES : PALETTES;
+      const pal = table[paletteIdx % table.length];
       this.rockets.push({
         sx: startX,
         sy: startY,
@@ -24660,7 +24798,80 @@
         this.audio.playFireworkLaunch();
       }
     }
+    chapterAt(showTime) {
+      const chapters = this.momentousChapters;
+      if (!chapters || chapters.length === 0) return "";
+      let label = chapters[0].label;
+      for (let i = 0; i < chapters.length; i++) {
+        if (showTime >= chapters[i].t) label = chapters[i].label;
+      }
+      return label;
+    }
+    _queueSkyShell(delay, x, y, z, type, scale, paletteIdx) {
+      this.scheduledVolley.push({
+        timer: delay,
+        opts: {
+          startX: x * 0.55,
+          startY: -12.2,
+          startZ: 7,
+          targetX: x,
+          targetY: y,
+          targetZ: z,
+          type,
+          scale,
+          paletteIdx
+        }
+      });
+    }
+    _scheduleMomentous() {
+      const q = (delay, x, y, type, scale, paletteIdx, z = -4) => {
+        this._queueSkyShell(delay, x, y, z, type, scale, paletteIdx);
+      };
+      q(0.4, -14, 10.6, "PEONY", 0.92, 0);
+      q(2.4, 14, 10.8, "PEONY", 0.88, 1);
+      q(6.6, -12, 11.2, "PEONY", 0.9, 1);
+      q(9.2, 12, 11.3, "PEONY", 0.9, 0);
+      q(12.4, -7, 12, "WILLOW", 0.82, 0, -3);
+      q(16.2, -16, 11, "PEONY", 1, 2);
+      q(17.8, 16, 11.2, "PEONY", 1, 4);
+      q(20, -13, 12.4, "PEONY", 0.95, 0);
+      q(22.2, 13, 12.2, "PEONY", 0.95, 1);
+      q(24.6, -16, 10.8, "PEONY", 0.92, 2);
+      q(25.4, 16, 10.9, "PEONY", 0.92, 4);
+      q(28.2, -17, 12.6, "PALM", 1.15, 0);
+      q(28.8, 17, 12.8, "PALM", 1.15, 1);
+      q(31.4, -15, 13.2, "PALM", 1.1, 0);
+      q(32, 15, 13.3, "PALM", 1.1, 1);
+      q(34.6, 0, 12.6, "PEONY", 1.05, 0, -2);
+      q(36.8, -18, 12.4, "PALM", 1.05, 0);
+      q(37.4, 18, 12.5, "PALM", 1.05, 1);
+      q(40.6, 0, 13, "HEART", 1.18, 3, -2);
+      q(43.4, -13, 12.2, "WILLOW", 1.15, 0);
+      q(46.2, 13, 12.3, "WILLOW", 1.15, 0);
+      q(49.2, 0, 12.8, "HEART", 1.05, 0, -2);
+      q(52.2, -15, 11.6, "PEONY", 1.05, 3);
+      q(52.8, 15, 11.7, "PEONY", 1.05, 5);
+      q(55.2, -12, 12.6, "PEONY", 1, 5);
+      q(55.8, 12, 12.5, "PEONY", 1, 3);
+      q(57.8, -15, 11.2, "PEONY", 0.95, 1);
+      q(58.4, 15, 11.3, "PEONY", 0.95, 1);
+      q(60.6, -12, 12.4, "WILLOW", 1.28, 0);
+      q(63.8, 12, 12.5, "WILLOW", 1.28, 0);
+      q(68, -11, 12.8, "WILLOW", 1.3, 0, -3);
+      q(68.4, -16, 11, "PEONY", 1.05, 2);
+      q(68.8, 16, 11.1, "PEONY", 1.05, 3);
+      q(69.6, -18, 13, "PALM", 1.12, 0);
+      q(70, 18, 13.1, "PALM", 1.12, 1);
+      q(71, 0, 13.2, "HEART", 1.2, 0, -2);
+      q(72.2, 12, 12.4, "WILLOW", 1.2, 0);
+      q(73.4, -14, 11.4, "PEONY", 1, 1);
+      q(74, 14, 11.5, "PEONY", 1, 4);
+    }
     triggerGrandVolley() {
+      if (this.style === "disney") {
+        this._scheduleMomentous();
+        return;
+      }
       const plan = [
         // Right Periwinkle-Violet Chrysanthemum (Reference Homage!) + Left 360° Rainbow Chrysanthemum
         { delay: 0, startX: 18, targetX: 16.5, targetY: 11.2, startZ: -19, type: "PEONY", scale: 1.15, paletteIdx: 0 },
@@ -24677,8 +24888,17 @@
     launchInteractiveAt(x, y, z = -19, preferHeart = false) {
       const clampedY = Math.max(4, Math.min(22, y));
       const clampedX = Math.max(-32, Math.min(32, x));
-      const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
-      const type = preferHeart ? Math.random() < 0.55 ? "HEART" : types[Math.floor(Math.random() * types.length)] : types[Math.floor(Math.random() * types.length)];
+      let type;
+      let paletteIdx;
+      if (this.style === "disney") {
+        const roll = Math.random();
+        type = preferHeart ? "HEART" : roll < 0.42 ? "WILLOW" : roll < 0.74 ? "PEONY" : "PALM";
+        paletteIdx = Math.floor(Math.random() * DISNEY_PALETTES.length);
+      } else {
+        const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
+        type = preferHeart ? Math.random() < 0.55 ? "HEART" : types[Math.floor(Math.random() * types.length)] : types[Math.floor(Math.random() * types.length)];
+        paletteIdx = Math.floor(Math.random() * PALETTES.length);
+      }
       this.launchRocket({
         startX: clampedX * 0.78,
         startY: -13.5,
@@ -24687,8 +24907,8 @@
         targetY: clampedY,
         targetZ: z,
         type,
-        scale: 1.12,
-        paletteIdx: Math.floor(Math.random() * PALETTES.length)
+        scale: this.style === "disney" ? 1.22 : 1.12,
+        paletteIdx
       });
     }
     _explodeRocket(r) {
@@ -24707,6 +24927,14 @@
         slot.light.intensity = slot.peakIntensity;
         slot.age = 0;
         slot.life = 1.85;
+      }
+      if (this.style === "disney" && (type === "WILLOW" || type === "PALM")) {
+        this._spawnDisneyCurtain(x, y, z, scale, palette, type === "PALM");
+        return;
+      }
+      if (this.style === "disney" && type === "PEONY") {
+        this._spawnDisneyPeony(x, y, z, scale, palette);
+        return;
       }
       if (type === "RAINBOW") {
         const spokes = Math.floor(150 * scale);
@@ -24857,7 +25085,8 @@
           const startX = side * (12.5 + Math.random() * 16.5);
           const startZ = -19 - Math.random() * 12;
           const targetY = 8.5 + Math.random() * 10.5;
-          const types = ["PEONY", "RAINBOW", "HEART", "CROWN"];
+          const disney = this.style === "disney";
+          const types = disney ? ["WILLOW", "PEONY", "PALM"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
           const type = types[Math.floor(Math.random() * types.length)];
           this.launchRocket({
             startX,
@@ -24867,10 +25096,11 @@
             targetY,
             targetZ: startZ,
             type,
-            scale: 0.92 + Math.random() * 0.26,
-            paletteIdx: Math.floor(Math.random() * PALETTES.length),
+            scale: disney ? 0.72 + Math.random() * 0.16 : 0.92 + Math.random() * 0.26,
+            paletteIdx: Math.floor(Math.random() * (disney ? DISNEY_PALETTES.length : PALETTES.length)),
             silent: this.ambientIntensity < 0.6
           });
+          if (disney) this.ambientCooldown += 1.4;
         }
       }
       const trailGold = new Color("#fde68a");
@@ -24883,8 +25113,9 @@
         r.x = MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * 8 + r.wobbleSeed) * 0.28 * (1 - p);
         r.y = MathUtils.lerp(r.sy, r.ty, ease);
         r.z = MathUtils.lerp(r.sz, r.tz, ease);
-        for (let k = 0; k < 3; k++) {
-          const f = k / 3;
+        const trailCount = this.style === "disney" ? 6 : 3;
+        for (let k = 0; k < trailCount; k++) {
+          const f = k / trailCount;
           const sx = MathUtils.lerp(prevX, r.x, f);
           const sy = MathUtils.lerp(prevY, r.y, f);
           const sz = MathUtils.lerp(prevZ, r.z, f);
@@ -24897,8 +25128,8 @@
             (Math.random() - 0.5) * 0.9,
             trailGold,
             r.palette[1],
-            1.25 * Math.max(0.75, r.scale),
-            0.3 + Math.random() * 0.18,
+            (this.style === "disney" ? 1.65 : 1.25) * Math.max(0.75, r.scale),
+            (this.style === "disney" ? 0.52 : 0.3) + Math.random() * 0.18,
             0.92,
             2,
             0.3,
@@ -25043,7 +25274,7 @@
       const isPortrait = this.width < this.height;
       const s = isPortrait ? 0.8 : 1;
       this.skyMesh.scale.set(s, s, s);
-      this.skyMesh.position.y = isPortrait ? -10.55 : -10.15;
+      this.skyMesh.position.y = isPortrait ? -8.55 : -8.15;
     }
     get totalCount() {
       return this.strokePoints.length + this.flourishPoints.length;
@@ -25337,7 +25568,7 @@
       this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
       this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
       this.skyMesh.rotation.y = MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-      this.skyMesh.position.y = (this.width < this.height ? -11.35 : -11.05) + Math.sin(elapsed * 1.5) * 0.06;
+      this.skyMesh.position.y = (this.width < this.height ? -8.55 : -8.15) + Math.sin(elapsed * 1.5) * 0.06;
       let activePenTip = null;
       let dirty3D = false;
       if (this.isWriting && this.totalCount > 0) {
@@ -26809,6 +27040,8 @@
       const cPink = new Color("#ff6eb4");
       const cCyan = new Color("#7dd3fc");
       const cGold = new Color("#fcd34d");
+      const cSnow = new Color("#f7fbff");
+      const cIce = new Color("#dbeafe");
       for (let i = 0; i < GROUND_PARTICLE_COUNT; i++) {
         const baseR = 5.6 + Math.pow(Math.random(), 0.82) * 19.5;
         const ang = Math.random() * Math.PI * 2;
@@ -26818,7 +27051,7 @@
         positions[i * 3 + 1] = -12.12 + Math.random() * 0.14;
         positions[i * 3 + 2] = Math.sin(ang) * baseR;
         sizes[i] = (0.34 + Math.random() * 0.42) * (1.1 - baseR / 36);
-        const col = i % 3 === 0 ? cGold : i % 3 === 1 ? cPink : cCyan;
+        const col = this.evergreen ? i % 4 === 0 ? cIce : cSnow : i % 3 === 0 ? cGold : i % 3 === 1 ? cPink : cCyan;
         colors[i * 3] = col.r;
         colors[i * 3 + 1] = col.g;
         colors[i * 3 + 2] = col.b;
@@ -26854,6 +27087,7 @@
       const cIceWhite = new Color("#f0f9ff");
       const cSakura = new Color("#ffd6e8");
       const cGold = new Color("#fef3c7");
+      const cCool = new Color("#e8f1fb");
       for (let i = 0; i < SNOW_PARTICLE_COUNT; i++) {
         this.snowPositions[i * 3] = (Math.random() - 0.5) * 90;
         this.snowPositions[i * 3 + 1] = -18 + Math.random() * 58;
@@ -26863,7 +27097,7 @@
         const isBokeh = i % 14 === 0;
         sizes[i] = isBokeh ? 1.35 + Math.random() * 0.85 : 0.42 + Math.random() * 0.68;
         const r = Math.random();
-        const col = r < 0.58 ? cIceWhite : r < 0.85 ? cSakura : cGold;
+        const col = this.evergreen ? r < 0.86 ? cIceWhite : cCool : r < 0.58 ? cIceWhite : r < 0.85 ? cSakura : cGold;
         colors[i * 3] = col.r;
         colors[i * 3 + 1] = col.g;
         colors[i * 3 + 2] = col.b;
@@ -27581,7 +27815,7 @@
     skyPalette: "natural",
     bgmUrl: "./assets/blank-carol.wav",
     bgmTitle: "\u94C3\u513F\u54CD\u53EE\u5F53",
-    storageKey: "xmas_tree_blank_v3",
+    storageKey: "xmas_tree_blank_v4",
     letterFallbackTo: "\u81F4\u4F60\uFF1A",
     letterDockComplete: "\u{1F48C} \u795D\u798F (7/7 \u2728)",
     stageCurtain: "\u5723\u8BDE\u661F\u591C \xB7 \u8F7B\u89E6\u542F\u5C01",
@@ -27600,7 +27834,7 @@
         seal: "\u2726",
         badge: "NO.01 / 07 \xB7 \u51AC\u65E5\u661F\u5149\u4E3B\u4FE1\u7B3A",
         to: "\u81F4\u4F60\uFF1A",
-        body: "\u8FD9\u68F5\u5723\u8BDE\u6811\uFF0C\u662F\u7279\u5730\u9001\u5230\u4F60\u9762\u524D\u7684\u3002\n\u521D\u96EA\u3001\u6781\u5149\u548C\u7C89\u91D1\u661F\u5149\u90FD\u62E2\u5728\u8FD9\u91CC\uFF0C\u6811\u4E0B\u8FD8\u85CF\u4E86\u4E03\u53EA\u5C0F\u793C\u76D2\uFF0C\u91CC\u9762\u7684\u8BDD\u90FD\u53EA\u5199\u7ED9\u4F60\u3002\n\u613F\u4F60\u8D8A\u6765\u8D8A\u597D\u770B\uFF0C\u4E5F\u8D8A\u6765\u8D8A\u88AB\u6E29\u67D4\u5BF9\u5F85\u3002\u5723\u8BDE\u5FEB\u4E50\u3002\u8FD9\u4E2A\u51AC\u5929\uFF0C\u5E0C\u671B\u955C\u5B50\u91CC\u7684\u4F60\u4E00\u5929\u6BD4\u4E00\u5929\u66F4\u4EAE\u3002",
+        body: "\u8FD9\u68F5\u5723\u8BDE\u6811\uFF0C\u662F\u7279\u5730\u9001\u5230\u4F60\u9762\u524D\u7684\u3002\n\u521D\u96EA\u3001\u591C\u7A7A\u548C\u6811\u4E0A\u7684\u5F69\u706F\u90FD\u62E2\u5728\u8FD9\u91CC\uFF0C\u6811\u4E0B\u8FD8\u85CF\u4E86\u4E03\u53EA\u5C0F\u793C\u76D2\uFF0C\u91CC\u9762\u7684\u8BDD\u90FD\u53EA\u5199\u7ED9\u4F60\u3002\n\u613F\u4F60\u8D8A\u6765\u8D8A\u597D\u770B\uFF0C\u4E5F\u8D8A\u6765\u8D8A\u88AB\u6E29\u67D4\u5BF9\u5F85\u3002\u5723\u8BDE\u5FEB\u4E50\u3002\u8FD9\u4E2A\u51AC\u5929\uFF0C\u5E0C\u671B\u955C\u5B50\u91CC\u7684\u4F60\u4E00\u5929\u6BD4\u4E00\u5929\u66F4\u4EAE\u3002",
         from: "\u2014\u2014 \u5148\u770B\u8FD9\u4E00\u5C01\uFF0C\u5269\u4E0B\u7684\u5728\u6811\u4E0B\u7684\u793C\u76D2\u91CC"
       },
       {
@@ -29607,7 +29841,7 @@
     tree.setGlowBoost(0.52);
   }
   var fireworks = new PinkFireworksSystem(scene, audio, {
-    style: SITE.colorful ? "classic" : "disney"
+    style: SITE.id === "princess" ? "disney" : "classic"
   });
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
@@ -30286,8 +30520,9 @@
       controls.update();
       if (t >= 10.05 && !TIMELINE.grandVolleyFired) {
         TIMELINE.grandVolleyFired = true;
-        fireworks.triggerGrandVolley();
-        fireworks.ambientEnabled = true;
+        const showOver = fireworks.style !== "disney" || t >= 10.05 + fireworks.showDuration;
+        if (!showOver) fireworks.triggerGrandVolley();
+        if (showOver) fireworks.ambientEnabled = true;
       }
       if (t >= 11.55 && !TIMELINE.writingStarted) {
         TIMELINE.writingStarted = true;
@@ -30327,6 +30562,8 @@
     } else if (t < 9.9) {
       const pct = Math.min(99, Math.floor((t - 0.2) / 9.8 * 100));
       stageText.textContent = `\u6781\u5149\u661F\u6CB3\u7B51\u6811\u4E2D \xB7 ${pct}%`;
+    } else if (fireworks.style === "disney" && t < 10.05 + fireworks.showDuration) {
+      stageText.textContent = fireworks.chapterAt(t - 10.05);
     } else if (t < 11.55) {
       stageText.textContent = "\u5168\u5F69\u6F2B\u5929\u70DF\u82B1\u76DB\u653E \xB7 \u521D\u96EA\u6620\u8F89";
     } else if (!calligraphy.isCompleted) {
@@ -30337,11 +30574,12 @@
     if (!TIMELINE.grandVolleyFired && t >= 10.05) {
       TIMELINE.grandVolleyFired = true;
       fireworks.triggerGrandVolley();
+      const ambientDelay = fireworks.style === "disney" ? fireworks.showDuration * 1e3 + 1200 : 2600;
       setTimeout(() => {
         if (TIMELINE.grandVolleyFired) {
           fireworks.ambientEnabled = true;
         }
-      }, 2600);
+      }, ambientDelay);
     }
     if (!TIMELINE.writingStarted && t >= 11.55) {
       TIMELINE.writingStarted = true;
