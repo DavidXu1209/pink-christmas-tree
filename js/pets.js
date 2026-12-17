@@ -43,6 +43,7 @@ const STORYBOOK_FRAG = /* glsl */ `
     uniform vec2 uFrameScale;
     uniform float uOpacity;
     uniform float uWarmth;
+    uniform float uClickGlow;
 
     varying vec2 vUv;
 
@@ -58,14 +59,49 @@ const STORYBOOK_FRAG = /* glsl */ `
 
         // Exact sRGB -> Linear capped strictly below 0.48 UnrealBloomPass threshold
         // so white kittens & golden puppies NEVER blow out into glowing white blobs!
-        vec3 lin = pow(srgb, vec3(2.15)) * 0.435;
+        vec3 lin = pow(srgb, vec3(2.15)) * 0.43;
 
         // Subtle warm candlelight kiss from the Christmas tree above
-        lin *= mix(vec3(1.0), vec3(1.04, 0.99, 1.02), uWarmth);
+        lin *= mix(vec3(1.0), vec3(1.05, 0.99, 1.03), uWarmth);
 
+        // Gentle soft-edge warm candlelight rim lift when hovered or freshly clicked
+        if (uClickGlow > 0.001) {
+            float edge = 1.0 - smoothstep(0.18, 0.72, tex.a);
+            lin += vec3(0.10, 0.085, 0.07) * uClickGlow * (0.35 + edge * 0.65);
+        }
+
+        // Tightened below 0.44 linear for safe margin under bloomPass.threshold (0.48 default)
+        lin = min(lin, vec3(0.44));
         gl_FragColor = vec4(lin, alpha);
     }
 `;
+
+function createSoftShadowMaterial() {
+    return new THREE.ShaderMaterial({
+        vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() {
+                vUv = uv;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+        fragmentShader: /* glsl */ `
+            uniform float uOpacity;
+            varying vec2 vUv;
+            void main() {
+                float d = length(vUv - 0.5) * 2.0;
+                if (d > 1.0) discard;
+                float a = pow(1.0 - d, 2.15) * uOpacity;
+                gl_FragColor = vec4(0.06, 0.03, 0.12, a);
+            }
+        `,
+        uniforms: {
+            uOpacity: { value: 0.46 }
+        },
+        transparent: true,
+        depthWrite: false
+    });
+}
 
 // --- Helper Drawing Primitives for Hand-Inked Picture-Book Style ---
 function drawEllipse(ctx, cx, cy, rx, ry, rot = 0) {
@@ -115,9 +151,66 @@ function drawFloppyEarPath(ctx, x, y, w, h, rot) {
     ctx.rotate(rot);
     ctx.beginPath();
     ctx.moveTo(-w * 0.35, -8);
-    ctx.bezierCurveTo(w * 0.55, -12, w * 0.85, h * 0.55, w * 0.22, h);
-    ctx.bezierCurveTo(-w * 0.45, h * 1.05, -w * 0.72, h * 0.38, -w * 0.35, -8);
+    ctx.bezierCurveTo(w * 0.55, -12, w * 0.85, h * 0.50, w * 0.36, h * 0.92);
+    ctx.quadraticCurveTo(w * 0.14, h * 1.12, -w * 0.08, h * 0.98);
+    ctx.quadraticCurveTo(-w * 0.38, h * 1.04, -w * 0.50, h * 0.68);
+    ctx.bezierCurveTo(-w * 0.68, h * 0.36, -w * 0.72, h * 0.14, -w * 0.35, -8);
     ctx.closePath();
+    ctx.restore();
+}
+
+// Scalloped soft fur-tuft cluster used across STICKER / INK / FILL passes for fluffy silhouettes
+function drawFluffPuffs(ctx, puffs, fillStyle, pass, strokeFn) {
+    for (const [px, py, rx, ry, rot = 0] of puffs) {
+        drawEllipse(ctx, px, py, rx, ry, rot);
+        if (pass === 'FILL') {
+            ctx.fillStyle = fillStyle;
+            ctx.fill();
+        } else {
+            strokeFn();
+        }
+    }
+}
+
+// Pointed soft fur tuft (great for cheeks, crown ahoge, and chest ruff tips)
+function drawFurTuft(ctx, x, y, w, h, rot) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, 0);
+    ctx.quadraticCurveTo(-w * 0.18, -h * 0.72, 0, -h);
+    ctx.quadraticCurveTo(w * 0.22, -h * 0.68, w * 0.5, 0);
+    ctx.quadraticCurveTo(0, w * 0.26, -w * 0.5, 0);
+    ctx.closePath();
+    ctx.restore();
+}
+
+// Tiny curved inner-ear fluff wisps overlapping the pink ear triangle
+function drawInnerEarFluff(ctx, x, y, scale = 1, rot = 0, color = '#fffaf7') {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+    for (const [tx, ty, tw, th, tr] of [[-5, 2, 10, 14, -0.35], [1, 4, 11, 16, 0.05], [7, 2, 9, 13, 0.42]]) {
+        drawFurTuft(ctx, tx, ty, tw, th, tr);
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+// Subtle hand-painted gouache fur strokes inside the filled silhouette
+function drawSoftFurArcs(ctx, arcs, color, lw = 3.2) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    for (const [x, y, r, a0, a1] of arcs) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, a0, a1);
+        ctx.stroke();
+    }
     ctx.restore();
 }
 
@@ -218,17 +311,27 @@ function drawMiniSantaHat(ctx, x, y, rot = -0.22) {
     ctx.fillStyle = '#e11d48';
     ctx.fill();
 
-    // Fluffy white brim
-    drawRoundedBean(ctx, -2, 6, 34, 11, 0);
+    // Soft shading fold on Santa hat
+    ctx.strokeStyle = 'rgba(136, 19, 55, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-6, -4);
+    ctx.quadraticCurveTo(4, -22, 18, -26);
     ctx.stroke();
-    ctx.fillStyle = '#fff9f5';
-    ctx.fill();
 
-    // Pom-pom
-    drawEllipse(ctx, 40, -20, 12, 12);
-    ctx.stroke();
+    // Fluffy scalloped cloud brim
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 10;
+    const brimPuffs = [[-24, 6, 13, 10], [-10, 5, 14, 11], [6, 5, 14, 11], [20, 6, 13, 10]];
+    for (const [bx, by, rx, ry] of brimPuffs) { drawEllipse(ctx, bx, by, rx, ry); ctx.stroke(); }
     ctx.fillStyle = '#fff9f5';
-    ctx.fill();
+    for (const [bx, by, rx, ry] of brimPuffs) { drawEllipse(ctx, bx, by, rx, ry); ctx.fill(); }
+
+    // Fluffy tufted pom-pom
+    const pomPuffs = [[40, -20, 12, 12], [33, -24, 8, 8], [46, -24, 8, 8], [41, -12, 8, 8]];
+    for (const [px, py, rx, ry] of pomPuffs) { drawEllipse(ctx, px, py, rx, ry); ctx.stroke(); }
+    ctx.fillStyle = '#fff9f5';
+    for (const [px, py, rx, ry] of pomPuffs) { drawEllipse(ctx, px, py, rx, ry); ctx.fill(); }
 
     ctx.restore();
 }
@@ -256,6 +359,18 @@ function drawMiniAntlers(ctx, x, y) {
         ctx.strokeStyle = '#b45309';
         ctx.lineWidth = 6.5;
         ctx.stroke();
+        ctx.restore();
+    }
+    // Tiny festive green holly leaves flanking berries
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        drawEllipse(ctx, 13, 3, 9.5, 5.0, -0.45);
+        ctx.stroke();
+        ctx.fillStyle = '#15803d';
+        ctx.fill();
         ctx.restore();
     }
     // Tiny red holly berries at center
@@ -380,53 +495,61 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
             }
         };
 
-        // 1. Tail
+        // 1. Fluffy Plumed Tail
         ctx.save();
-        ctx.translate(-torsoRx * 0.82, -torsoRy * 0.18);
+        ctx.translate(-torsoRx * 0.80, -torsoRy * 0.16);
         ctx.rotate(p.tailRot);
         if (isCat) {
-            ctx.beginPath();
-            ctx.moveTo(0, 0);
-            ctx.bezierCurveTo(-38, -22, -32, -78, -66, -92);
-            ctx.lineCap = 'round';
-            if (pass === 'STICKER') {
-                ctx.strokeStyle = STICKER_RIM;
-                ctx.lineWidth = 38;
-                ctx.stroke();
-            } else if (pass === 'INK') {
-                ctx.strokeStyle = INK_COLOR;
-                ctx.lineWidth = 28;
-                ctx.stroke();
-            } else {
-                ctx.strokeStyle = b.coatTop;
-                ctx.lineWidth = 16.5;
-                ctx.stroke();
-                if (b.breed === 'ginger_cat') {
+            // Layered soft cloud puffs along the graceful S-curve for a genuinely plush tail
+            const catTailPuffs = b.breed === 'white_cat'
+                ? [[-10, -8, 17, 15, -0.3], [-24, -24, 19, 16, -0.7], [-34, -44, 20, 17, -1.1],
+                   [-42, -66, 21, 18, -0.8], [-54, -84, 21, 17, -0.4], [-68, -90, 16, 14, 0.2]]
+                : [[-10, -7, 15, 13, -0.3], [-23, -22, 16, 14, -0.7], [-32, -42, 17, 14, -1.1],
+                   [-40, -64, 18, 15, -0.8], [-52, -82, 18, 14, -0.4], [-65, -88, 14, 12, 0.2]];
+            drawFluffPuffs(ctx, catTailPuffs, b.coatTop, pass, strokeShape);
+            if (pass === 'FILL') {
+                if (b.breed === 'white_cat') {
+                    // Subtle Ragdoll lilac-cream seal point at fluffy tail tip
+                    drawEllipse(ctx, -56, -84, 19, 15, -0.3);
+                    ctx.fillStyle = '#e7d5e8';
+                    ctx.fill();
+                    drawEllipse(ctx, -67, -89, 14, 12, 0.2);
+                    ctx.fill();
+                } else if (b.breed === 'ginger_cat') {
                     ctx.strokeStyle = '#c2410c';
-                    ctx.lineWidth = 6;
-                    for (const t of [0.35, 0.62, 0.85]) {
-                        const tx = -48 * t;
-                        const ty = -86 * t;
+                    ctx.lineWidth = 6.5;
+                    ctx.lineCap = 'round';
+                    for (const [tx, ty] of [[-24, -24], [-35, -48], [-48, -74]]) {
                         ctx.beginPath();
-                        ctx.moveTo(tx - 6, ty - 4);
-                        ctx.lineTo(tx + 7, ty + 4);
+                        ctx.moveTo(tx - 8, ty - 5);
+                        ctx.lineTo(tx + 9, ty + 5);
                         ctx.stroke();
                     }
+                    // Cream tail tip
+                    drawEllipse(ctx, -64, -88, 12, 10, 0.2);
+                    ctx.fillStyle = '#fff5eb';
+                    ctx.fill();
                 }
             }
         } else if (isCorgi) {
-            drawEllipse(ctx, -14, -10, 20, 16, -0.35);
-            if (pass === 'FILL') {
-                ctx.fillStyle = '#fffaf3';
-                ctx.fill();
-            } else strokeShape();
+            // Double-puff fluffy heart-nub tail
+            const corgiNub = [[-12, -8, 20, 16, -0.35], [-24, -16, 14, 13, -0.2], [-12, -20, 14, 12, 0.25]];
+            drawFluffPuffs(ctx, corgiNub, '#fffaf3', pass, strokeShape);
         } else {
-            // Fluffy Golden Retriever plumed tail
-            drawRoundedBean(ctx, -34, -22, 36, 15, 0.55);
+            // Feathered wavy Golden Retriever plumed tail
+            const goldenTail = [
+                [-14, -10, 20, 14, 0.55],
+                [-32, -22, 26, 16, 0.52],
+                [-52, -32, 24, 15, 0.35],
+                [-36, -10, 18, 11, 0.85],
+                [-54, -20, 16, 10, 0.72]
+            ];
+            drawFluffPuffs(ctx, goldenTail, b.coatTop, pass, strokeShape);
             if (pass === 'FILL') {
-                ctx.fillStyle = b.coatTop;
+                drawEllipse(ctx, -50, -30, 16, 10, 0.35);
+                ctx.fillStyle = '#fef3c7';
                 ctx.fill();
-            } else strokeShape();
+            }
         }
         ctx.restore();
 
@@ -439,7 +562,7 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
             } else strokeShape();
         }
 
-        // 3. Plump Mochi Torso
+        // 3. Plump Mochi Torso + Fluffy Rump & Chest Ruff Silhouette
         drawRoundedBean(ctx, 0, 0, torsoRx, torsoRy, 0);
         if (pass === 'FILL') {
             const tg = ctx.createLinearGradient(0, -torsoRy, 0, torsoRy);
@@ -447,6 +570,14 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
             tg.addColorStop(1, b.coatBot);
             ctx.fillStyle = tg;
             ctx.fill();
+
+            // Soft moonlight/tree-glow rim highlight along back ridge
+            ctx.save();
+            ctx.clip();
+            drawEllipse(ctx, -4, -torsoRy * 0.78, torsoRx * 0.72, torsoRy * 0.34, -0.05);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+            ctx.fill();
+            ctx.restore();
 
             // Ginger tabby back stripes
             if (b.breed === 'ginger_cat') {
@@ -468,13 +599,46 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
                 ctx.fillStyle = '#fffaf4';
                 ctx.fill();
                 if (isCorgi) {
-                    drawEllipse(ctx, -torsoRx * 0.72, 4, 38, 44);
+                    drawEllipse(ctx, -torsoRx * 0.72, 4, 42, 48);
                     ctx.fillStyle = '#fffaf4';
                     ctx.fill();
                 }
                 ctx.restore();
             }
+
+            // Delicate watercolor fur texture arcs for touchable softness
+            const furTint = b.breed === 'white_cat'
+                ? 'rgba(216, 180, 212, 0.38)'
+                : (isGolden ? 'rgba(180, 118, 12, 0.24)' : 'rgba(154, 52, 18, 0.22)');
+            drawSoftFurArcs(ctx, [
+                [-26, 10, 14, 0.3, 1.35],
+                [6, 18, 13, 0.4, 1.4],
+                [-46, -12, 12, 2.1, 3.05]
+            ], furTint, 3.0);
         } else strokeShape();
+
+        // Fluffy scalloped rump/haunch puffs (breaks smooth egg contour!)
+        if (isCorgi) {
+            drawFluffPuffs(ctx, [
+                [-torsoRx + 4, -8, 16, 18, -0.2],
+                [-torsoRx + 2, 16, 18, 16, 0.2],
+                [-torsoRx + 16, 28, 15, 12, 0.4]
+            ], '#fffaf4', pass, strokeShape);
+        } else if (b.breed === 'white_cat' || isGolden) {
+            drawFluffPuffs(ctx, [
+                [-torsoRx + 6, 4, 15, 16, -0.15],
+                [-torsoRx + 14, 24, 14, 13, 0.3]
+            ], b.coatTop, pass, strokeShape);
+        }
+
+        // Plush chest ruff / fluffy bib puffs
+        const ruffColor = (b.hasWhiteBib || b.breed === 'white_cat') ? '#fffaf6' : b.coatTop;
+        const ruffScale = (b.breed === 'white_cat' || isGolden) ? 1.15 : 0.92;
+        drawFluffPuffs(ctx, [
+            [torsoRx * 0.72, -4, 18 * ruffScale, 16 * ruffScale, 0.25],
+            [torsoRx * 0.78, 14, 20 * ruffScale, 17 * ruffScale, 0.15],
+            [torsoRx * 0.62, 28, 18 * ruffScale, 15 * ruffScale, -0.1]
+        ], ruffColor, pass, strokeShape);
 
         // 4. Near-side legs (BR, FR)
         for (let li = 0; li < 2; li++) {
@@ -495,28 +659,45 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
         ctx.translate(p.headDx, p.headDy);
         ctx.rotate(p.headRot - p.bodyRot * 0.55);
 
-        // Back ear (left side)
+        // Back ear (left/far side)
         if (isCat) {
-            drawCatEarPath(ctx, -36, -headRy * 0.66, 44, 52, -0.34);
+            drawCatEarPath(ctx, -36, -headRy * 0.66, 46, 56, -0.34);
             if (pass === 'FILL') {
                 ctx.fillStyle = b.coatTop;
                 ctx.fill();
-                drawCatEarPath(ctx, -34, -headRy * 0.62, 24, 32, -0.34);
+                if (b.breed === 'white_cat') {
+                    ctx.save();
+                    ctx.clip();
+                    drawEllipse(ctx, -46, -headRy * 1.48, 22, 18);
+                    ctx.fillStyle = '#e7d5e8';
+                    ctx.fill();
+                    ctx.restore();
+                }
+                drawCatEarPath(ctx, -34, -headRy * 0.62, 24, 34, -0.34);
                 ctx.fillStyle = b.earInner;
                 ctx.fill();
+                drawInnerEarFluff(ctx, -33, -headRy * 0.60, 0.85, -0.34, '#fffaf7');
             } else strokeShape();
         } else if (isCorgi) {
-            drawCorgiEarPath(ctx, -38, -headRy * 0.68, 46, 64, -0.32);
+            drawCorgiEarPath(ctx, -38, -headRy * 0.68, 48, 66, -0.32);
             if (pass === 'FILL') {
                 ctx.fillStyle = b.coatTop;
                 ctx.fill();
-                drawCorgiEarPath(ctx, -36, -headRy * 0.62, 25, 40, -0.32);
+                drawCorgiEarPath(ctx, -36, -headRy * 0.62, 26, 42, -0.32);
                 ctx.fillStyle = b.earInner;
+                ctx.fill();
+                drawInnerEarFluff(ctx, -35, -headRy * 0.60, 0.9, -0.32, '#fffaf5');
+            } else strokeShape();
+        } else if (isGolden) {
+            // Peeking back floppy ear for a clear, adorable 3/4 silhouette
+            drawFloppyEarPath(ctx, 48, -16, 30, 56, -0.38 - p.earFlap * 0.65);
+            if (pass === 'FILL') {
+                ctx.fillStyle = '#d99018';
                 ctx.fill();
             } else strokeShape();
         }
 
-        // Chubby Kawaii Head + Cheek Pouches
+        // Chubby Kawaii Head + Cheek Pouches + Fluffy Silhouette Tufts
         drawEllipse(ctx, 0, 0, headRx, headRy);
         if (pass === 'FILL') {
             const hg = ctx.createLinearGradient(0, -headRy, 0, headRy);
@@ -524,7 +705,32 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
             hg.addColorStop(1, b.breed === 'white_cat' ? '#f8ebf6' : b.coatTop);
             ctx.fillStyle = hg;
             ctx.fill();
+
+            // Soft crown rim light
+            ctx.save();
+            ctx.clip();
+            drawEllipse(ctx, -4, -headRy * 0.76, headRx * 0.66, headRy * 0.30, -0.06);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.30)';
+            ctx.fill();
+            ctx.restore();
         } else strokeShape();
+
+        // Cute fluffy crown tuft (ahoge) & twin cheek fur tufts on both sides
+        const cheekTuftCol = (b.hasWhiteBib && !isGolden) ? '#fffaf5' : b.coatTop;
+        for (const [tx, ty, tw, th, tr, col] of [
+            [-4, -headRy + 4, 18, 20, -0.18, b.coatTop],
+            [6, -headRy + 5, 14, 15, 0.22, b.coatTop],
+            [-headRx + 4, 8, 22, 20, -1.62, b.coatTop],
+            [-headRx + 8, 22, 18, 17, -1.92, cheekTuftCol],
+            [headRx - 4, 14, 18, 17, 1.48, cheekTuftCol],
+            [headRx - 8, 26, 16, 15, 1.82, cheekTuftCol]
+        ]) {
+            drawFurTuft(ctx, tx, ty, tw, th, tr);
+            if (pass === 'FILL') {
+                ctx.fillStyle = col;
+                ctx.fill();
+            } else strokeShape();
+        }
 
         // Extra chubby lower right cheek puff
         drawEllipse(ctx, 26, 18, 38, 30, 0.1);
@@ -535,22 +741,32 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
 
         // Front / Floppy Ear
         if (isCat) {
-            drawCatEarPath(ctx, 24, -headRy * 0.70, 44, 52, 0.24);
+            drawCatEarPath(ctx, 24, -headRy * 0.70, 46, 56, 0.24);
             if (pass === 'FILL') {
                 ctx.fillStyle = b.coatTop;
                 ctx.fill();
-                drawCatEarPath(ctx, 24, -headRy * 0.65, 24, 32, 0.24);
+                if (b.breed === 'white_cat') {
+                    ctx.save();
+                    ctx.clip();
+                    drawEllipse(ctx, 34, -headRy * 1.50, 22, 18);
+                    ctx.fillStyle = '#e7d5e8';
+                    ctx.fill();
+                    ctx.restore();
+                }
+                drawCatEarPath(ctx, 24, -headRy * 0.65, 24, 34, 0.24);
                 ctx.fillStyle = b.earInner;
                 ctx.fill();
+                drawInnerEarFluff(ctx, 24, -headRy * 0.63, 0.85, 0.24, '#fffaf7');
             } else strokeShape();
         } else if (isCorgi) {
-            drawCorgiEarPath(ctx, 24, -headRy * 0.72, 46, 64, 0.24);
+            drawCorgiEarPath(ctx, 24, -headRy * 0.72, 48, 66, 0.24);
             if (pass === 'FILL') {
                 ctx.fillStyle = b.coatTop;
                 ctx.fill();
-                drawCorgiEarPath(ctx, 24, -headRy * 0.65, 25, 40, 0.24);
+                drawCorgiEarPath(ctx, 24, -headRy * 0.65, 26, 42, 0.24);
                 ctx.fillStyle = b.earInner;
                 ctx.fill();
+                drawInnerEarFluff(ctx, 24, -headRy * 0.63, 0.9, 0.24, '#fffaf5');
             } else strokeShape();
         } else if (isGolden) {
             // Bouncy floppy Golden Retriever ear!
@@ -592,7 +808,7 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
     ctx.translate(p.headDx * 0.74, p.headDy * 0.42);
     ctx.rotate(-0.22);
 
-    // Fluttering scarf tail behind neck
+    // Fluttering scarf tail behind neck + cute fringed tassels
     ctx.save();
     ctx.translate(-26, -6);
     ctx.rotate(p.scarfFly);
@@ -602,6 +818,30 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
     ctx.stroke();
     ctx.fillStyle = b.scarf;
     ctx.fill();
+    // Stripe on tail + fringe tassels
+    ctx.strokeStyle = b.scarfStripe;
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-40, -4);
+    ctx.lineTo(-42, 10);
+    ctx.stroke();
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 5;
+    for (const fy of [-4, 3, 10]) {
+        ctx.beginPath();
+        ctx.moveTo(-53, fy);
+        ctx.lineTo(-61, fy + 1);
+        ctx.stroke();
+    }
+    ctx.strokeStyle = b.scarfStripe;
+    ctx.lineWidth = 2.6;
+    for (const fy of [-4, 3, 10]) {
+        ctx.beginPath();
+        ctx.moveTo(-53, fy);
+        ctx.lineTo(-60, fy + 1);
+        ctx.stroke();
+    }
     ctx.restore();
 
     // Main neck wrap
@@ -629,6 +869,14 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
         ctx.stroke();
         ctx.fillStyle = '#fbbf24';
         ctx.fill();
+        // Bell slit + sparkle highlight
+        ctx.strokeStyle = INK_COLOR;
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(21, 21);
+        ctx.lineTo(31, 21);
+        ctx.stroke();
         drawEllipse(ctx, 23, 15, 3.2, 3.2);
         ctx.fillStyle = '#fffbeb';
         ctx.fill();
@@ -763,27 +1011,46 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
 
 // Special Frame 7: Rolled onto its fluffy back on the snow kicking 4 pink-bean paws (> ω <)!
 function paintBellyUpFrame(ctx, b) {
+    const isCorgi = b.breed === 'corgi';
+    const isGolden = b.breed === 'golden';
     ctx.save();
-    ctx.translate(256, 312);
+    ctx.translate(256, 314);
 
     const drawPass = (pass) => {
         const stroke = () => {
             ctx.strokeStyle = pass === 'STICKER' ? STICKER_RIM : INK_COLOR;
-            ctx.lineWidth = pass === 'STICKER' ? 22 : 12.5;
+            ctx.lineWidth = pass === 'STICKER' ? 20 : 11;
             ctx.lineJoin = 'round';
             ctx.lineCap = 'round';
             ctx.stroke();
         };
 
+        // Fluffy wagging tail curling out to the left
+        if (b.isCat) {
+            drawFluffPuffs(ctx, [
+                [-92, 16, 17, 15, 0.3],
+                [-108, 2, 18, 15, 0.7],
+                [-114, -18, 17, 14, 1.1]
+            ], b.coatTop, pass, stroke);
+        } else if (isCorgi) {
+            drawFluffPuffs(ctx, [[-94, 10, 17, 15, -0.2], [-104, 2, 12, 11, 0.2]], '#fffaf4', pass, stroke);
+        } else {
+            drawFluffPuffs(ctx, [[-96, 14, 22, 14, 0.4], [-114, 2, 20, 13, 0.7]], b.coatTop, pass, stroke);
+        }
+
         // Plump upside-down bean body on the snow
-        drawRoundedBean(ctx, 0, 12, 92, 56, -0.06);
+        drawRoundedBean(ctx, 0, 14, 92, 56, -0.06);
         if (pass === 'FILL') {
-            ctx.fillStyle = b.coatTop;
+            const bg = ctx.createLinearGradient(0, -40, 0, 68);
+            bg.addColorStop(0, b.coatTop);
+            bg.addColorStop(1, b.coatBot);
+            ctx.fillStyle = bg;
             ctx.fill();
-            // Soft creamy exposed tummy!
+            // Soft creamy scalloped exposed tummy!
             drawEllipse(ctx, 4, 2, 66, 36, -0.06);
             ctx.fillStyle = '#fffaf5';
             ctx.fill();
+            drawFluffPuffs(ctx, [[-26, -12, 18, 12, -0.2], [4, -16, 20, 13, 0], [32, -10, 18, 12, 0.2]], '#fffaf5', 'FILL', stroke);
         } else stroke();
 
         // Upside-down head tilted cheerfully toward camera on right side
@@ -793,13 +1060,50 @@ function paintBellyUpFrame(ctx, b) {
             ctx.fill();
         } else stroke();
 
-        // Ears flopped onto snow
-        for (const [ex, ey, rot] of [[22, -62, -0.45], [88, -54, 0.55]]) {
-            drawEllipse(ctx, ex, ey, 20, 30, rot);
+        // Fluffy cheek & rump tufts
+        for (const [tx, ty, tw, th, tr] of [
+            [114, -10, 18, 16, 1.55],
+            [108, 4, 16, 14, 1.85],
+            [-84, 34, 18, 15, -2.2]
+        ]) {
+            drawFurTuft(ctx, tx, ty, tw, th, tr);
             if (pass === 'FILL') {
-                ctx.fillStyle = b.isCat ? b.coatTop : b.coatBot;
+                ctx.fillStyle = b.coatTop;
                 ctx.fill();
             } else stroke();
+        }
+
+        // Breed-accurate ears flopped onto snow
+        if (b.isCat) {
+            for (const [ex, ey, rot] of [[24, -64, -0.45], [88, -56, 0.52]]) {
+                drawCatEarPath(ctx, ex, ey, 38, 46, rot);
+                if (pass === 'FILL') {
+                    ctx.fillStyle = b.breed === 'white_cat' ? '#f3e7f4' : b.coatTop;
+                    ctx.fill();
+                    drawCatEarPath(ctx, ex, ey, 20, 26, rot);
+                    ctx.fillStyle = b.earInner;
+                    ctx.fill();
+                } else stroke();
+            }
+        } else if (isCorgi) {
+            for (const [ex, ey, rot] of [[22, -64, -0.48], [90, -54, 0.56]]) {
+                drawCorgiEarPath(ctx, ex, ey, 42, 56, rot);
+                if (pass === 'FILL') {
+                    ctx.fillStyle = b.coatTop;
+                    ctx.fill();
+                    drawCorgiEarPath(ctx, ex, ey, 22, 34, rot);
+                    ctx.fillStyle = b.earInner;
+                    ctx.fill();
+                } else stroke();
+            }
+        } else {
+            for (const [ex, ey, rot] of [[12, -52, 0.85], [100, -40, -0.75]]) {
+                drawFloppyEarPath(ctx, ex, ey, 30, 54, rot);
+                if (pass === 'FILL') {
+                    ctx.fillStyle = '#e59819';
+                    ctx.fill();
+                } else stroke();
+            }
         }
 
         // All 4 stubby paws kicking up in the air showing pink toe-beans!
@@ -817,9 +1121,43 @@ function paintBellyUpFrame(ctx, b) {
     drawPass('INK');
     drawPass('FILL');
 
-    // Laughing '> ω <' face on head (56, -24)
+    // Cozy holiday scarf peek around neck
+    ctx.save();
+    ctx.translate(36, 12);
+    ctx.rotate(0.55);
+    drawRoundedBean(ctx, 0, 0, 34, 11, 0);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 7.5;
+    ctx.stroke();
+    ctx.fillStyle = b.scarf;
+    ctx.fill();
+    ctx.restore();
+
+    // Laughing '> ω <' face on head (56, -24) with breed markings
     ctx.save();
     ctx.translate(56, -24);
+    ctx.rotate(0.14);
+    if (isCorgi) {
+        drawEllipse(ctx, 0, 10, 28, 30);
+        ctx.fillStyle = '#fffaf5';
+        ctx.fill();
+        drawEllipse(ctx, -18, -22, 7.5, 4.5, -0.15);
+        ctx.fill();
+        drawEllipse(ctx, 18, -20, 7.5, 4.5, 0.15);
+        ctx.fill();
+    } else if (b.breed === 'ginger_cat') {
+        ctx.strokeStyle = '#c2410c';
+        ctx.lineWidth = 4.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-12, -26);
+        ctx.lineTo(-5, -36);
+        ctx.lineTo(2, -28);
+        ctx.lineTo(10, -36);
+        ctx.lineTo(16, -26);
+        ctx.stroke();
+    }
+
     drawRosyBlush(ctx, -26, 8, 15, 9);
     drawRosyBlush(ctx, 28, 10, 15, 9);
     drawKawaiiEye(ctx, -16, -6, 12, b.iris, true);
@@ -838,12 +1176,37 @@ function paintBellyUpFrame(ctx, b) {
     ctx.restore();
 }
 
+function shouldUseCompactAtlas() {
+    if (typeof window !== 'undefined') {
+        if (window.innerWidth < 800) return true;
+        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    }
+    if (typeof document !== 'undefined') {
+        try {
+            const probe = document.createElement('canvas');
+            const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+            if (gl) {
+                const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+                const loseCtx = gl.getExtension('WEBGL_lose_context');
+                if (loseCtx) loseCtx.loseContext();
+                if (maxTexSize && maxTexSize < 8192) return true;
+            }
+        } catch (_) {
+            // Fall through to full-resolution atlas on probe failure
+        }
+    }
+    return false;
+}
+
 function buildStorybookAtlasTexture() {
+    // Downscale to 2048x1024 on mobile/coarse-pointer or <8192 max-texture GPUs (8 MB vs 32 MB RGBA)
+    const scale = shouldUseCompactAtlas() ? 0.5 : 1.0;
     const c = document.createElement('canvas');
-    c.width = ATLAS_COLS * CELL_SIZE;  // 4096
-    c.height = ATLAS_ROWS * CELL_SIZE; // 2048
+    c.width = ATLAS_COLS * CELL_SIZE * scale;  // 4096 (desktop) / 2048 (mobile)
+    c.height = ATLAS_ROWS * CELL_SIZE * scale; // 2048 (desktop) / 1024 (mobile)
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
+    if (scale !== 1.0) ctx.scale(scale, scale);
 
     for (let row = 0; row < ATLAS_ROWS; row++) {
         for (let col = 0; col < ATLAS_COLS; col++) {
@@ -1015,10 +1378,12 @@ export class FrolickingPetsPack {
         this.scene.add(this.group);
 
         this.pets = [];
+        this.hoveredPetIndex = -1;
         this.raycaster = new THREE.Raycaster();
         this.pointerNDC = new THREE.Vector2();
 
         this.atlasTex = buildStorybookAtlasTexture();
+        this.shadowMat = createSoftShadowMaterial();
         this._buildYarnBall();
         this._buildFourStorybookPets();
         this._buildPawPrintPool();
@@ -1046,7 +1411,8 @@ export class FrolickingPetsPack {
                 uFrameScale: { value: new THREE.Vector2(1, 1) },
                 uFlipX: { value: 0 },
                 uOpacity: { value: 0 },
-                uWarmth: { value: 0.25 }
+                uWarmth: { value: 0.25 },
+                uClickGlow: { value: 0 }
             },
             transparent: true,
             depthWrite: false,
@@ -1106,17 +1472,25 @@ export class FrolickingPetsPack {
         ctx.fill();
 
         // Warm rosy inner accent dots
-        drawEllipse(ctx, 56, y + h * 0.52, 9, 6);
+        drawEllipse(ctx, 56, y + h * 0.52, 8.5, 5.5);
         ctx.fillStyle = 'rgba(255, 130, 172, 0.55)';
         ctx.fill();
-        drawEllipse(ctx, 456, y + h * 0.52, 9, 6);
+        drawEllipse(ctx, 456, y + h * 0.52, 8.5, 5.5);
         ctx.fill();
 
-        ctx.fillStyle = '#4a2033';
-        ctx.font = 'bold 31px "PingFang SC", "Microsoft YaHei", sans-serif';
+        // Auto-fit font size so longer SITE.petLines / finaleLine strings never clip or overlap dots
+        const maxTextW = 356;
+        let fontSize = 31;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, 256, y + h * 0.52 + 1);
+        ctx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const measured = ctx.measureText(text).width;
+        if (measured > maxTextW) {
+            fontSize = Math.max(21, Math.floor((fontSize * maxTextW) / measured));
+            ctx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        }
+        ctx.fillStyle = '#4a2033';
+        ctx.fillText(text, 256, y + h * 0.52 + 1, maxTextW);
 
         this.bubbleTex.needsUpdate = true;
         this.bubbleTargetPet = pet;
@@ -1135,7 +1509,8 @@ export class FrolickingPetsPack {
                 uFrameScale: { value: new THREE.Vector2(1, 1) },
                 uFlipX: { value: 0 },
                 uOpacity: { value: 1 },
-                uWarmth: { value: 0.4 }
+                uWarmth: { value: 0.4 },
+                uClickGlow: { value: 0 }
             },
             transparent: true,
             side: THREE.DoubleSide
@@ -1144,16 +1519,10 @@ export class FrolickingPetsPack {
         this.ballMesh = new THREE.Mesh(quadGeo, this.ballMat);
         this.ballMesh.position.y = 0.42;
 
-        // Soft contact shadow under yarn ball
-        const shGeo = new THREE.CircleGeometry(0.38, 16);
+        // Soft radial-gradient contact shadow under yarn ball
+        const shGeo = new THREE.CircleGeometry(0.46, 16);
         shGeo.rotateX(-Math.PI / 2);
-        const shMat = new THREE.MeshBasicMaterial({
-            color: 0x160a24,
-            transparent: true,
-            opacity: 0.42,
-            depthWrite: false
-        });
-        this.ballShadow = new THREE.Mesh(shGeo, shMat);
+        this.ballShadow = new THREE.Mesh(shGeo, this.shadowMat);
         this.ballShadow.position.y = 0.03;
         this.ballShadow.renderOrder = -3;
         this.ballMesh.renderOrder = 5;
@@ -1193,16 +1562,10 @@ export class FrolickingPetsPack {
         for (const sp of specs) {
             const root = new THREE.Group();
 
-            // Soft grounded shadow disc on the snow island
-            const shGeo = new THREE.CircleGeometry(0.76, 20);
+            // Soft radial-gradient grounded shadow disc on the snow island
+            const shGeo = new THREE.CircleGeometry(0.92, 20);
             shGeo.rotateX(-Math.PI / 2);
-            const shMat = new THREE.MeshBasicMaterial({
-                color: 0x170b28,
-                transparent: true,
-                opacity: 0.44,
-                depthWrite: false
-            });
-            const shadow = new THREE.Mesh(shGeo, shMat);
+            const shadow = new THREE.Mesh(shGeo, this.shadowMat);
             shadow.scale.set(1.18, 1.0, 0.72);
             shadow.position.y = 0.035;
             shadow.renderOrder = -3;
@@ -1221,7 +1584,8 @@ export class FrolickingPetsPack {
                     uFrameScale: { value: new THREE.Vector2(1 / ATLAS_COLS, 1 / ATLAS_ROWS) },
                     uFlipX: { value: 0 },
                     uOpacity: { value: 1 },
-                    uWarmth: { value: 0.35 }
+                    uWarmth: { value: 0.35 },
+                    uClickGlow: { value: 0 }
                 },
                 transparent: true,
                 side: THREE.DoubleSide
@@ -1248,6 +1612,16 @@ export class FrolickingPetsPack {
                 lastPawStep: 0,
                 swatTimer: 0,
                 happyBellyTimer: 0,
+                clickDuration: 2.25,
+                clickHeartSent: false,
+                sympathyTimer: 0,
+                idleTimer: 0,
+                idleCooldown: 5.5 + sp.index * 2.4 + Math.random() * 2.5,
+                idleKind: 0,
+                hoverBlend: 0,
+                glowBlend: 0,
+                scaleX: 1,
+                scaleY: 1,
                 lineCursor: 0
             });
         }
@@ -1302,7 +1676,8 @@ export class FrolickingPetsPack {
                     uFrameScale: { value: new THREE.Vector2(0.5, 0.5) },
                     uFlipX: { value: 0 },
                     uOpacity: { value: 0 },
-                    uWarmth: { value: 0.2 }
+                    uWarmth: { value: 0.2 },
+                    uClickGlow: { value: 0 }
                 },
                 transparent: true,
                 depthWrite: false,
@@ -1350,11 +1725,22 @@ export class FrolickingPetsPack {
         const hits = this.raycaster.intersectObjects(this.group.children, true);
         for (const h of hits) {
             if (h.object.userData && h.object.userData.petIndex !== undefined) {
+                this.hoveredPetIndex = h.object.userData.petIndex;
                 document.body.style.cursor = 'pointer';
                 return true;
             }
         }
+        this.hoveredPetIndex = -1;
         return false;
+    }
+
+    _triggerPetClickReaction(pet, duration = 2.25) {
+        pet.clickDuration = duration;
+        pet.happyBellyTimer = duration;
+        pet.clickHeartSent = false;
+        pet.idleTimer = 0;
+        pet.swatTimer = 0;
+        pet.glowBlend = 1.0;
     }
 
     handleClick(clientX, clientY, camera) {
@@ -1366,10 +1752,26 @@ export class FrolickingPetsPack {
         for (const h of hits) {
             if (h.object.userData && h.object.userData.petIndex !== undefined) {
                 const pet = this.pets[h.object.userData.petIndex];
-                pet.happyBellyTimer = 1.85;
+                this._triggerPetClickReaction(pet, 2.25);
                 this._showSpeechBubble(pet);
-                this._spawnComicFx(pet.root.position.x, this.lakeY, pet.root.position.z, 1, 3);
-                this._spawnComicFx(pet.root.position.x, this.lakeY, pet.root.position.z, 2, 2);
+                const px = pet.root.position.x;
+                const pz = pet.root.position.z;
+                this._spawnComicFx(px, this.lakeY, pz, 0, 2); // Snow poof
+                this._spawnComicFx(px, this.lakeY, pz, 1, 3); // Pink hearts
+                this._spawnComicFx(px, this.lakeY, pz, 2, 2); // Gold stars
+                this._spawnComicFx(px, this.lakeY, pz, 3, 1); // Music note
+
+                // Subtle sympathy hop & note on nearby companions
+                for (const other of this.pets) {
+                    if (other === pet || other.happyBellyTimer > 0) continue;
+                    const diff = Math.abs(Math.atan2(Math.sin(other.angle - pet.angle), Math.cos(other.angle - pet.angle)));
+                    if (diff < 0.65) {
+                        other.sympathyTimer = 0.48;
+                        other.glowBlend = Math.max(other.glowBlend, 0.55);
+                        this._spawnComicFx(other.root.position.x, this.lakeY, other.root.position.z, 3, 1);
+                    }
+                }
+
                 if (this.onPetClicked) this.onPetClicked(pet.spec.name, pet.spec.isCat);
                 return true;
             }
@@ -1379,19 +1781,34 @@ export class FrolickingPetsPack {
 
     triggerGrandCelebration() {
         this.pets.forEach((pet, idx) => {
-            pet.happyBellyTimer = 2.1 - idx * 0.12;
+            this._triggerPetClickReaction(pet, 2.35 - idx * 0.08);
             this._spawnComicFx(pet.root.position.x, this.lakeY, pet.root.position.z, 1, 2);
             this._spawnComicFx(pet.root.position.x, this.lakeY, pet.root.position.z, 2, 2);
         });
-        this._showSpeechBubble(this.pets[3], SITE.finaleLine);
+        this._showSpeechBubble(this.pets[3], SITE.finaleLine || '圣诞快乐喵汪~ ♡');
     }
 
     reset() {
-        this.pets.forEach((p) => {
+        this.hoveredPetIndex = -1;
+        this.pets.forEach((p, idx) => {
             p.angle = p.spec.startAngle;
             p.happyBellyTimer = 0;
+            p.clickDuration = 2.25;
+            p.clickHeartSent = false;
+            p.sympathyTimer = 0;
             p.swatTimer = 0;
+            p.idleTimer = 0;
+            p.idleCooldown = 5.5 + idx * 2.4;
+            p.hoverBlend = 0;
+            p.glowBlend = 0;
+            p.scaleX = 1;
+            p.scaleY = 1;
+            p.billboard.scale.set(1, 1, 1);
+            p.billboard.rotation.z = 0;
+            p.mat.uniforms.uClickGlow.value = 0;
+            p.mat.uniforms.uWarmth.value = 0.35;
         });
+        this.bubbleTimer = 0;
         this.tussleActive = false;
         this.tussleTimer = 2.8;
     }
@@ -1400,6 +1817,7 @@ export class FrolickingPetsPack {
         const appear = THREE.MathUtils.smoothstep(assembleTime, 8.0, 10.2) * (1.0 - morphScatter * 0.92);
         this.group.visible = appear > 0.01;
         if (!this.group.visible) return;
+        this.shadowMat.uniforms.uOpacity.value = 0.46 * appear;
 
         const camX = this.camera ? this.camera.position.x : 0;
         const camZ = this.camera ? this.camera.position.z : 51.5;
@@ -1425,9 +1843,19 @@ export class FrolickingPetsPack {
         if (!this.tussleActive) {
             this.tussleTimer -= dt;
             if (this.tussleTimer <= 0) {
-                this.tussleActive = true;
-                this.tusslePhase = 0;
-                this.tussleCenterAngle = (this.pets[2].angle + this.pets[3].angle) * 0.5;
+                const a2 = this.pets[2].angle;
+                const a3 = this.pets[3].angle;
+                const delta = Math.atan2(Math.sin(a3 - a2), Math.cos(a3 - a2));
+                if (Math.abs(delta) < 1.35 && this.pets[2].happyBellyTimer <= 0 && this.pets[3].happyBellyTimer <= 0) {
+                    this.tussleActive = true;
+                    this.tusslePhase = 0;
+                    // Shortest-arc midpoint so repeated clicks on one pet never teleport across the ring
+                    this.tussleCenterAngle = a2 + delta * 0.5;
+                    this.pets[2].idleTimer = 0;
+                    this.pets[3].idleTimer = 0;
+                } else {
+                    this.tussleTimer = 1.6;
+                }
             }
         } else {
             this.tusslePhase += dt;
@@ -1436,6 +1864,12 @@ export class FrolickingPetsPack {
                 this.tussleTimer = 5.2 + Math.random() * 2.5;
             }
         }
+
+        const safeDt = Math.min(dt, 0.08);
+        const lerpFast = Math.min(1, safeDt * 14.0);
+        const lerpMed = Math.min(1, safeDt * 9.0);
+        const anyOtherIdle = this.pets.filter((pet) => pet.idleTimer > 0).length;
+        const heartBoost = THREE.MathUtils.clamp(morphHeart, 0, 1);
 
         // 3. Update All 4 Hand-Illustrated Kittens & Puppies!
         for (let i = 0; i < this.pets.length; i++) {
@@ -1447,14 +1881,23 @@ export class FrolickingPetsPack {
 
             let frameCol = 0;
             let extraHop = 0;
+            let targetRotZ = 0;
+            let targetSx = 1.0;
+            let targetSy = 1.0;
             let forceFaceTargetX = null;
             let forceFaceTargetZ = null;
+
+            // Smooth hover & click-glow pulses
+            const isHovered = this.hoveredPetIndex === i && p.happyBellyTimer <= 0;
+            p.hoverBlend = THREE.MathUtils.lerp(p.hoverBlend, isHovered ? 1.0 : 0.0, lerpMed);
+            p.glowBlend = Math.max(0, p.glowBlend - safeDt * 1.45);
 
             // Check if Pair A (#0 White Kitten or #1 Golden Puppy) catches up to swat the Yarn Ball!
             if (i <= 1 && p.swatTimer <= 0 && p.happyBellyTimer <= 0) {
                 const angDiff = Math.atan2(Math.sin(this.ballAngle - p.angle), Math.cos(this.ballAngle - p.angle));
                 if (angDiff > -0.06 && angDiff < 0.20 && this.ballBoost < 0.2) {
                     p.swatTimer = 0.52;
+                    p.idleTimer = 0;
                     this.ballBoost = 1.45; // Whack the yarn ball forward!
                     this._spawnComicFx(bx, this.lakeY, bz, 2, 2);
                     this._spawnComicFx(bx, this.lakeY, bz, 0, 2);
@@ -1462,28 +1905,60 @@ export class FrolickingPetsPack {
             }
 
             if (p.happyBellyTimer > 0) {
-                // Clicked by user -> joyful jump then belly-up paw wiggle!
-                p.happyBellyTimer = Math.max(0, p.happyBellyTimer - dt);
-                if (p.happyBellyTimer > 1.20) {
+                // Normalized 4-beat click reaction (never dips below lakeY!):
+                //   0.00..0.12s anticipation squash -> 0.12..0.62s star-jump -> 0.62..dur-0.20s belly wiggle -> pop-up
+                const dur = Math.max(0.9, p.clickDuration);
+                const cElapsed = dur - p.happyBellyTimer;
+                p.happyBellyTimer = Math.max(0, p.happyBellyTimer - safeDt);
+                const recoverStart = dur - 0.20;
+
+                if (cElapsed < 0.12) {
+                    const u = cElapsed / 0.12;
+                    frameCol = 2; // Mochi squash crouch
+                    targetSx = 1.0 + 0.18 * Math.sin(u * Math.PI);
+                    targetSy = 1.0 - 0.18 * Math.sin(u * Math.PI);
+                } else if (cElapsed < 0.62) {
+                    const u = (cElapsed - 0.12) / 0.50;
+                    const arc = Math.sin(u * Math.PI);
                     frameCol = 5; // Star jump (\ ^o^ /)
-                    extraHop = Math.sin(((1.65 - p.happyBellyTimer) / 0.45) * Math.PI) * 0.85;
-                } else {
+                    extraHop = arc * 1.05;
+                    targetSx = 1.0 - 0.11 * arc;
+                    targetSy = 1.0 + 0.14 * arc;
+                    targetRotZ = Math.sin(u * Math.PI * 2.0) * 0.07;
+                } else if (cElapsed < recoverStart) {
+                    const u = cElapsed - 0.62;
                     frameCol = 7; // Belly-up laughing wiggle (> ω <)
-                    p.billboard.rotation.z = Math.sin(elapsed * 16.0) * 0.08;
+                    const wiggle = Math.sin(elapsed * 16.5);
+                    targetRotZ = wiggle * 0.10;
+                    targetSx = 1.04 + Math.cos(elapsed * 16.5) * 0.04;
+                    targetSy = 0.96 - Math.cos(elapsed * 16.5) * 0.04;
+                    if (!p.clickHeartSent && u > 0.45) {
+                        p.clickHeartSent = true;
+                        this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, 1, 2);
+                    }
+                } else {
+                    const u = (cElapsed - recoverStart) / 0.20;
+                    frameCol = 1; // Springy pop-up onto paws
+                    extraHop = Math.sin(u * Math.PI) * 0.26;
+                    targetSx = 0.95 + 0.08 * u;
+                    targetSy = 1.06 - 0.06 * u;
                 }
             } else if (p.swatTimer > 0) {
                 // Swatting the yarn ball!
-                p.swatTimer = Math.max(0, p.swatTimer - dt);
+                p.swatTimer = Math.max(0, p.swatTimer - safeDt);
                 const spNorm = 1.0 - p.swatTimer / 0.52;
+                const arc = Math.sin(spNorm * Math.PI);
                 frameCol = 5;
-                extraHop = Math.sin(spNorm * Math.PI) * 0.68;
-                p.angle += sp.baseSpeed * 1.15 * dt;
-                p.billboard.rotation.z = 0;
+                extraHop = arc * 0.68;
+                targetSx = 1.0 - 0.08 * arc;
+                targetSy = 1.0 + 0.11 * arc;
+                p.angle += sp.baseSpeed * 1.15 * safeDt;
             } else if (this.tussleActive && (i === 2 || i === 3)) {
                 // Ginger Cat (#2) & Corgi (#3) Play-Tussle Skit: Crouch -> Pounce -> Tumble & Belly-Up Roll!
                 const sideSign = i === 2 ? -1 : 1;
                 const targetAng = this.tussleCenterAngle + sideSign * (this.tusslePhase < 0.65 ? 0.14 : 0.06);
-                p.angle = THREE.MathUtils.lerp(p.angle, targetAng, Math.min(1, dt * 8.0));
+                const angStep = Math.atan2(Math.sin(targetAng - p.angle), Math.cos(targetAng - p.angle));
+                p.angle += angStep * Math.min(1, safeDt * 8.0);
 
                 const partner = this.pets[i === 2 ? 3 : 2];
                 forceFaceTargetX = partner.root.position.x;
@@ -1492,48 +1967,80 @@ export class FrolickingPetsPack {
                 if (this.tusslePhase < 0.58) {
                     // Stage 1: Butt-wiggle crouch facing each other!
                     frameCol = 4;
-                    p.billboard.rotation.z = Math.sin(elapsed * 24.0) * 0.05;
+                    targetRotZ = Math.sin(elapsed * 24.0) * 0.06;
+                    targetSx = 1.06;
+                    targetSy = 0.94;
                 } else if (this.tusslePhase < 1.12) {
                     // Stage 2: Mid-air pounce collision!
                     frameCol = 5;
                     const lp = (this.tusslePhase - 0.58) / 0.54;
-                    extraHop = Math.sin(lp * Math.PI) * 0.72;
-                    p.billboard.rotation.z = 0;
-                    if (Math.random() < dt * 7.5) {
+                    const arc = Math.sin(lp * Math.PI);
+                    extraHop = arc * 0.72;
+                    targetSx = 0.94;
+                    targetSy = 1.08;
+                    if (Math.random() < safeDt * 7.5) {
                         this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, 0, 1);
                     }
                 } else if (this.tusslePhase < 1.72) {
                     // Stage 3: Roly-poly tumble with poof clouds & stars!
                     frameCol = 6;
-                    p.billboard.rotation.z = Math.sin(elapsed * 18.0 + i) * 0.18;
-                    if (Math.random() < dt * 5.0) {
+                    targetRotZ = Math.sin(elapsed * 18.0 + i) * 0.18;
+                    if (Math.random() < safeDt * 5.0) {
                         this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, Math.random() > 0.5 ? 2 : 0, 1);
                     }
                 } else {
                     // Stage 4: Both roll belly-up giggling with floating hearts!
                     frameCol = 7;
-                    p.billboard.rotation.z = Math.sin(elapsed * 14.0 + i) * 0.08;
-                    if (Math.random() < dt * 3.2) {
+                    targetRotZ = Math.sin(elapsed * 14.0 + i) * 0.08;
+                    if (Math.random() < safeDt * 3.2) {
                         this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, 1, 1);
                     }
                 }
+            } else if (p.idleTimer > 0) {
+                // Cozy idle/curious micro-pause: soft breathing bob, gentle head tilt & occasional blink-squint
+                p.idleTimer = Math.max(0, p.idleTimer - safeDt);
+                const breath = Math.sin(elapsed * 4.2 + i * 1.4);
+                targetSx = 1.03 - breath * 0.03;
+                targetSy = 0.97 + breath * 0.035;
+                if (p.idleKind === 0) {
+                    // Plump attentive sit with brief happy blink
+                    frameCol = (Math.sin(elapsed * 2.1 + i) > 0.88) ? 2 : 1;
+                    targetRotZ = Math.sin(elapsed * 2.4 + i) * 0.055;
+                } else {
+                    // Playful curious wiggle-crouch glancing toward yarn ball or tree center
+                    frameCol = 4;
+                    targetRotZ = Math.sin(elapsed * 12.0 + i) * 0.04;
+                    forceFaceTargetX = i <= 1 ? bx : 0;
+                    forceFaceTargetZ = i <= 1 ? bz : 0;
+                }
             } else {
-                // Joyful Eager Bounding Run around the Frosted Snow-Island!
-                p.billboard.rotation.z = 0;
-                const surge = 1.0 + 0.32 * Math.sin(elapsed * 1.85 + i * 1.7);
-                p.angle += sp.baseSpeed * surge * dt;
-
-                // Advance 4-frame hand-drawn bounding cycle ( ~9.5 fps authentic anime/storybook cadence! )
-                p.animClock += dt * 9.6 * surge;
-                frameCol = Math.floor(p.animClock) % 4;
-
-                // Subtle vertical bounce synced with airborne frames (0 & 3)
-                if (frameCol === 0 || frameCol === 3) {
-                    extraHop = 0.16;
+                // Occasional staggered idle pause (at most 1-2 pets resting at once)
+                p.idleCooldown -= safeDt;
+                if (p.idleCooldown <= 0 && anyOtherIdle < 2 && !isHovered) {
+                    p.idleTimer = 1.65 + Math.random() * 0.95;
+                    p.idleCooldown = 7.5 + Math.random() * 6.0;
+                    p.idleKind = Math.random() > 0.45 ? 0 : 1;
                 }
 
-                // Occasional floating musical note ♪ as they dance to 《番茄花》!
-                if (Math.random() < dt * 0.35) {
+                // Joyful Eager Bounding Run around the Frosted Snow-Island!
+                const surge = 1.0 + 0.30 * Math.sin(elapsed * 1.85 + i * 1.7) + heartBoost * 0.14;
+                p.angle += sp.baseSpeed * surge * safeDt;
+
+                // Advance 4-frame hand-drawn bounding cycle (~9.6 fps storybook cadence)
+                p.animClock += safeDt * 9.6 * surge;
+                const cyclePhase = (p.animClock % 4) / 4; // 0..1 across 4 frames
+                frameCol = Math.floor(p.animClock) % 4;
+
+                // Smooth sinusoidal hop arc synced with airborne frames (peaks between frame 3 and 0)
+                const hopWave = Math.max(0, Math.cos(cyclePhase * Math.PI * 2.0 + 0.35));
+                extraHop = hopWave * (0.20 + heartBoost * 0.08);
+                targetSx = 1.0 + (0.5 - hopWave) * 0.09;
+                targetSy = 1.0 + (hopWave - 0.5) * 0.11;
+
+                // Occasional floating musical note ♪ (or extra pink hearts ♥ in heart morph mode)
+                if (heartBoost > 0.35 && Math.random() < safeDt * 0.55) {
+                    this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, 1, 1);
+                } else if (Math.random() < safeDt * 0.32) {
                     this._spawnComicFx(p.root.position.x, this.lakeY, p.root.position.z, 3, 1);
                 }
 
@@ -1546,13 +2053,35 @@ export class FrolickingPetsPack {
                 }
             }
 
+            // Nearby-companion sympathy hop impulse
+            if (p.sympathyTimer > 0) {
+                p.sympathyTimer = Math.max(0, p.sympathyTimer - safeDt);
+                const su = 1.0 - p.sympathyTimer / 0.48;
+                extraHop = Math.max(extraHop, Math.sin(su * Math.PI) * 0.42);
+                targetRotZ += Math.sin(su * Math.PI * 2.0) * 0.06;
+            }
+
+            // Subtle perky hover cue (scale pop + excited wiggle)
+            if (p.hoverBlend > 0.01) {
+                const hoverPop = 1.0 + p.hoverBlend * 0.075;
+                targetSx *= hoverPop;
+                targetSy *= hoverPop;
+                targetRotZ += Math.sin(elapsed * 11.0 + i) * 0.035 * p.hoverBlend;
+            }
+
+            p.scaleX = THREE.MathUtils.lerp(p.scaleX, targetSx, lerpFast);
+            p.scaleY = THREE.MathUtils.lerp(p.scaleY, targetSy, lerpFast);
+            p.billboard.scale.set(p.scaleX, p.scaleY, 1.0);
+            p.billboard.rotation.z = THREE.MathUtils.lerp(p.billboard.rotation.z, targetRotZ, lerpFast);
+
             const r = sp.laneR + Math.sin(p.angle * 3.0 + i * 1.3) * sp.wobble;
             const nx = Math.cos(p.angle) * r;
             const nz = Math.sin(p.angle) * r;
 
             p.root.position.set(nx, this.lakeY, nz);
             p.billboard.position.y = extraHop;
-            p.shadow.scale.set(1.18 * (1.0 - extraHop * 0.35), 1.0, 0.72 * (1.0 - extraHop * 0.35));
+            const shFactor = Math.max(0.52, 1.0 - extraHop * 0.34);
+            p.shadow.scale.set(1.18 * shFactor, 1.0, 0.72 * shFactor);
 
             // Face camera around Y axis (keeps paws strictly planted on snow & lake reflection physically upside-down!)
             const yawToCam = Math.atan2(camX - nx, camZ - nz);
@@ -1571,7 +2100,7 @@ export class FrolickingPetsPack {
             }
 
             const screenDot = dirX * quadRightX + dirZ * quadRightZ;
-            if (Math.abs(screenDot) > 0.0004) {
+            if (Math.abs(screenDot) > 0.0006) {
                 p.flipX = screenDot < 0 ? 1.0 : 0.0;
             }
 
@@ -1579,6 +2108,8 @@ export class FrolickingPetsPack {
             p.mat.uniforms.uFrameOffset.value.set(frameCol / ATLAS_COLS, sp.row / ATLAS_ROWS);
             p.mat.uniforms.uFlipX.value = p.flipX;
             p.mat.uniforms.uOpacity.value = appear;
+            p.mat.uniforms.uWarmth.value = 0.35 + p.hoverBlend * 0.30 + heartBoost * 0.10;
+            p.mat.uniforms.uClickGlow.value = Math.max(p.glowBlend, p.hoverBlend * 0.45);
             p.root.scale.setScalar(appear);
         }
 
@@ -1611,9 +2142,13 @@ export class FrolickingPetsPack {
         if (this.bubbleTimer > 0 && this.bubbleTargetPet) {
             this.bubbleTimer = Math.max(0, this.bubbleTimer - dt);
             const age = this.bubbleDuration - this.bubbleTimer;
-            const fadeIn = THREE.MathUtils.smoothstep(age, 0.0, 0.18);
+            const fadeIn = THREE.MathUtils.smoothstep(age, 0.0, 0.16);
             const fadeOut = THREE.MathUtils.smoothstep(this.bubbleTimer, 0.0, 0.35);
-            const popScale = 0.85 + 0.15 * fadeIn;
+            const tPop = Math.min(1, age / 0.24);
+            const c1 = 1.70158;
+            const c3 = c1 + 1;
+            const backOut = 1 + c3 * Math.pow(tPop - 1, 3) + c1 * Math.pow(tPop - 1, 2);
+            const popScale = (0.72 + 0.28 * backOut) * (0.90 + 0.10 * fadeOut);
 
             const tp = this.bubbleTargetPet.root.position;
             this.bubbleMesh.position.set(tp.x, this.lakeY + 2.85 + Math.sin(elapsed * 5.0) * 0.08, tp.z);

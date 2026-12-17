@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 
 const TREE_PARTICLE_COUNT = 24000;
+const PRINCESS_TREE_PARTICLE_COUNT = 32000;
 const GROUND_PARTICLE_COUNT = 950;
 const SNOW_PARTICLE_COUNT = 2800;
 const PIONEER_COUNT = 16;
@@ -25,13 +26,24 @@ const FOLIAGE_BASE_R = 8.90;
 const WHORLS = 13;
 const WHORL_SPACING = (FOLIAGE_TOP_Y - FOLIAGE_BASE_Y) / (WHORLS - 1);
 
+function getEffectivePixelRatio(options, explicitPr) {
+    if (Number.isFinite(explicitPr) && explicitPr > 0) return explicitPr;
+    if (options && Number.isFinite(options.pixelRatio) && options.pixelRatio > 0) return options.pixelRatio;
+    if (options && options.renderer && typeof options.renderer.getPixelRatio === 'function') {
+        return options.renderer.getPixelRatio();
+    }
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    return Math.min(dpr, w < 800 ? 1.25 : 2);
+}
+
 export const PINK_THEMES = {
     symphony: {
         name: '梦幻樱粉流金 (默认)',
         tintA: new THREE.Color('#ff9ec6'), // Sakura pink, not rose-magenta
         tintB: new THREE.Color('#ffd4e8'), // Light blush
-        tintC: new THREE.Color('#ffb703'), // Warm Champagne-Gold accents
-        tintD: new THREE.Color('#c47b96'), // Dusty pink shadow
+        tintC: new THREE.Color('#ffd166'), // Warm Champagne-Gold accents
+        tintD: new THREE.Color('#8a4a63'), // Deep dusty-rose velvet shadow
         bloom: 0.45
     },
     aurora: {
@@ -84,7 +96,7 @@ const TREE_VERT = /* glsl */ `
     attribute vec4 aMixWeights;
     attribute vec3 aAccentCol;   // Multi-color fairy light tint (Cyan / Gold / Lavender / Ruby)
     attribute float aAccentMix;  // 0 = use theme mix, >0 = blend jewel fairy-light color!
-    attribute vec3 aProps;       // x = baseSize, y = randomPhase, z = role
+    attribute vec3 aProps;       // x = baseSize, y = randomPhase, z = role (0=needle, 1=ribbon, 2=bulb, 3=pioneer, 4=sakura)
 
     uniform float uAssembleTime;
     uniform float uTime;
@@ -94,6 +106,7 @@ const TREE_VERT = /* glsl */ `
     uniform float uAudioBass;
     uniform float uAudioHigh;
     uniform float uGlowBoost;
+    uniform float uPrincess;
 
     uniform vec3 uTintA;
     uniform vec3 uTintB;
@@ -105,6 +118,9 @@ const TREE_VERT = /* glsl */ `
     varying float vHotCore;
     varying float vNeedleAng;
     varying float vNeedleMask;
+    varying float vRole;
+    varying float vDepthAO;
+    varying float vTwinkle;
 
     void main() {
         float delay = aTiming.x;
@@ -115,6 +131,9 @@ const TREE_VERT = /* glsl */ `
             vAlpha = 0.0;
             vNeedleAng = 0.0;
             vNeedleMask = 0.0;
+            vRole = 0.0;
+            vDepthAO = 1.0;
+            vTwinkle = 0.0;
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             return;
         }
@@ -126,7 +145,27 @@ const TREE_VERT = /* glsl */ `
         vec3 treePos = position;
         float landed = step(0.999, rawP);
         float phase = aProps.y * 6.2831853;
-        treePos.y += sin(uTime * 1.8 + phase) * 0.045 * landed;
+        float role = aProps.z;
+
+        if (uPrincess > 0.5) {
+            // Spatially coherent gentle winter breeze: trunk stays rooted, outer boughs & sakura tips sway softly
+            float hNorm = clamp((position.y - (-7.9)) / 20.5, 0.0, 1.0);
+            float radXZ = length(position.xz);
+            float expectedR = max(1.0, 8.9 * pow(max(0.05, 1.0 - hNorm * 0.90), 0.85));
+            float tipReach = clamp(radXZ / expectedR, 0.0, 1.25);
+            float swayMask = landed * (1.0 - max(uMorphScatter, uMorphHeart))
+                           * smoothstep(-8.2, -5.8, position.y)
+                           * (0.28 + 0.72 * tipReach * tipReach);
+            float gustA = sin(uTime * 0.95 + position.y * 0.24 + position.x * 0.16);
+            float gustB = cos(uTime * 0.68 - position.z * 0.20 + position.y * 0.14);
+            float flutter = sin(uTime * 2.45 + phase * 3.0) * (role > 3.5 ? 0.045 : 0.022);
+            float swayAmp = (0.14 + hNorm * 0.16) * swayMask;
+            treePos.x += (gustA * 0.85 + gustB * 0.30) * swayAmp + flutter * swayMask;
+            treePos.z += (gustB * 0.65 - gustA * 0.22) * swayAmp;
+            treePos.y += (sin(uTime * 1.45 + phase + position.y * 0.35) * 0.042 + gustA * 0.032) * swayMask;
+        } else {
+            treePos.y += sin(uTime * 1.8 + phase) * 0.045 * landed;
+        }
 
         float galAngle = uTime * 0.16 + aProps.y * 6.2831;
         float cs = cos(galAngle * 0.35), sn = sin(galAngle * 0.35);
@@ -161,12 +200,19 @@ const TREE_VERT = /* glsl */ `
         float effectiveAccent = aAccentMix * (1.0 - uMorphHeart * 0.65);
         vec3 baseCol = mix(themeCol, aAccentCol, effectiveAccent);
 
-        float role = aProps.z;
         float sizeMult = 1.0;
         float hotCore = 0.26;
         float roleAlpha = 0.25;
+        float twinkleOut = 0.0;
 
-        if (role > 2.5) {
+        if (role > 3.5) {
+            // Layered 5-petal sakura blossom cluster perched on outer princess boughs
+            float bloomPulse = 0.90 + 0.10 * sin(uTime * 2.1 + phase * 3.0);
+            sizeMult *= bloomPulse * (1.0 + uAudioBass * 0.10);
+            hotCore = 0.34;
+            roleAlpha = 0.88;
+            twinkleOut = 0.5 + 0.5 * sin(uTime * 2.8 + phase * 5.0);
+        } else if (role > 2.5) {
             float inFlightBoost = (1.0 - ease) * 2.8 + sin(rawP * 3.14159) * 1.5;
             sizeMult += inFlightBoost;
             hotCore = 0.85;
@@ -177,21 +223,40 @@ const TREE_VERT = /* glsl */ `
             sizeMult *= (0.85 + wave * (0.28 + uAudioBass * 0.35));
             baseCol *= (0.95 + wave * 0.32);
             hotCore = 0.35;
-            roleAlpha = 0.32;
+            roleAlpha = uPrincess > 0.5 ? 0.36 : 0.32;
+            twinkleOut = wave;
         } else if (role > 1.5 && role < 2.5) {
             // Multi-color jewel fairy-light bulbs across the pink boughs!
             float tw = 0.55 + 0.45 * sin(uTime * 5.2 + phase * 4.0);
             sizeMult *= (0.85 + tw * 0.36 + uAudioHigh * 0.32);
             baseCol *= (0.95 + tw * 0.38);
-            hotCore = 0.38;
-            roleAlpha = 0.38;
+            hotCore = uPrincess > 0.5 ? 0.58 : 0.38;
+            roleAlpha = uPrincess > 0.5 ? 0.54 : 0.38;
+            twinkleOut = pow(tw, 2.2);
         } else {
             float tw = 0.82 + 0.18 * sin(uTime * 3.1 + phase * 5.0);
             sizeMult *= tw * (0.98 + uAudioBass * 0.14);
-            roleAlpha = mix(0.80, 0.58, aMixWeights.w);
+            roleAlpha = uPrincess > 0.5 ? mix(0.86, 0.72, aMixWeights.w) : mix(0.80, 0.58, aMixWeights.w);
         }
 
         roleAlpha = mix(roleAlpha, max(roleAlpha, 0.48), max(uMorphScatter, uMorphHeart * 0.78));
+
+        // Compute directional depth/AO shading for princess foliage so bough tiers read lush & 3D, never flat
+        float depthAO = 1.0;
+        if (uPrincess > 0.5 && (role < 0.5 || role > 3.5)) {
+            float hNorm = clamp((position.y - (-7.6)) / 19.2, 0.0, 1.0);
+            float radXZ = length(position.xz);
+            float shellR = max(0.8, 8.9 * pow(max(0.05, 1.0 - hNorm * 0.90), 0.85));
+            float radialAO = smoothstep(0.08, 0.92, radXZ / shellR);
+            vec3 outDir = normalize(vec3(position.x, 0.35, position.z) + vec3(0.0001));
+            float keyLight = 0.5 + 0.5 * dot(outDir, normalize(vec3(0.45, 0.65, 0.60)));
+            depthAO = mix(0.56, 1.18, radialAO * 0.68 + keyLight * 0.32);
+            // Lift princess foliage slightly to compensate for main.js uGlowBoost=0.52 while preserving deep rose shadows
+            baseCol *= mix(0.92, 1.38, depthAO * 0.62);
+            baseCol = mix(baseCol, baseCol * vec3(1.06, 0.96, 1.00), (1.0 - radialAO) * 0.35);
+            // Subtle warm golden key-rim kiss on outer upper tips
+            baseCol = mix(baseCol, uTintC * 1.18, smoothstep(0.62, 1.0, radialAO * keyLight) * (0.14 + hNorm * 0.16));
+        }
 
         float lockFlash = exp(-pow((rawP - 0.94) * 14.0, 2.0)) * (1.0 - step(10.3, uAssembleTime));
         sizeMult += lockFlash * 0.65;
@@ -211,6 +276,9 @@ const TREE_VERT = /* glsl */ `
         vHotCore = hotCore;
         vNeedleAng = atan(position.y * 0.18, position.x + 0.001) + (aProps.y - 0.5) * 1.15;
         vNeedleMask = step(role, 0.4) * landed * (1.0 - max(uMorphScatter, uMorphHeart));
+        vRole = (role > 3.5) ? mix(0.0, role, landed * (1.0 - max(uMorphScatter, uMorphHeart))) : role;
+        vDepthAO = depthAO;
+        vTwinkle = twinkleOut * landed * (1.0 - max(uMorphScatter, uMorphHeart));
 
         vec4 mvPosition = modelViewMatrix * vec4(curPos, 1.0);
         gl_PointSize = aProps.x * sizeMult * uPixelRatio * (212.0 / max(1.0, -mvPosition.z));
@@ -219,35 +287,87 @@ const TREE_VERT = /* glsl */ `
 `;
 
 const TREE_FRAG = /* glsl */ `
+    uniform float uPrincess;
     varying vec3 vColor;
     varying float vAlpha;
     varying float vHotCore;
     varying float vNeedleAng;
     varying float vNeedleMask;
+    varying float vRole;
+    varying float vDepthAO;
+    varying float vTwinkle;
 
     void main() {
         if (vAlpha <= 0.005) discard;
         vec2 uv = (gl_PointCoord - vec2(0.5)) * 2.0;
 
-        // Anisotropic 3-tuft velvet spruce needle shape when in TREE foliage mode, silky orb in HEART/SCATTER!
         float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
         vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
         float orbD = length(uv);
-        float needleA = length(ruv * vec2(0.84, 1.48));
-        float needleB = length(vec2(ruv.x * 0.92 + ruv.y * 0.52, -ruv.x * 0.52 + ruv.y * 0.92) * vec2(0.95, 1.55));
-        float needleC = length(vec2(ruv.x * 0.92 - ruv.y * 0.52,  ruv.x * 0.52 + ruv.y * 0.92) * vec2(0.95, 1.55));
-        float tuftD = min(needleA, min(needleB, needleC));
 
-        float d = mix(orbD, tuftD, vNeedleMask * 0.72);
+        // Sakura 5-petal blossom shape (role == 4 in princess mode, only while landed in TREE)
+        if (uPrincess > 0.5 && vRole > 3.5) {
+            if (orbD > 1.0) discard;
+            float ang = atan(ruv.y, ruv.x);
+            float petalWave = 0.5 + 0.5 * cos(ang * 5.0);
+            // Delicate sakura petal notch at each tip
+            float notch = 0.07 * pow(max(0.0, cos(ang * 10.0)), 6.0);
+            float petalR = 0.42 + 0.54 * pow(petalWave, 0.72) - notch;
+            float blossomMask = smoothstep(petalR + 0.06, petalR - 0.18, orbD);
+            if (blossomMask <= 0.01) discard;
+            float center = exp(-orbD * orbD * 18.0);
+            float rimSheen = smoothstep(0.25, petalR, orbD) * 0.24;
+            vec3 stamenCol = vec3(1.0, 0.84, 0.48) * 1.15;
+            vec3 col = mix(vColor * (1.05 + rimSheen), stamenCol, center * 0.55);
+            float peak = max(col.r, max(col.g, col.b));
+            if (peak > 0.92) col *= (0.92 + (peak - 0.92) * 0.40) / peak;
+            gl_FragColor = vec4(col, min(0.95, blossomMask * vAlpha));
+            return;
+        }
+
+        // Princess fairy-bulb 4-point star sparkle glint on bright twinkle peaks
+        if (uPrincess > 0.5 && vRole > 1.5 && vRole < 2.5 && vTwinkle > 0.01) {
+            if (orbD > 1.0) discard;
+            float core = exp(-orbD * orbD * 10.5);
+            float halo = pow(max(0.0, 1.0 - orbD), 2.4) * 0.52;
+            float spikeH = exp(-abs(ruv.y) * 14.0) * smoothstep(1.0, 0.05, abs(ruv.x));
+            float spikeV = exp(-abs(ruv.x) * 14.0) * smoothstep(1.0, 0.05, abs(ruv.y));
+            float star = max(spikeH, spikeV) * vTwinkle * 0.85;
+            float lum = core + halo + star;
+            vec3 col = vColor * (1.28 + core * 0.65) + vec3(1.0, 0.94, 0.82) * (star * 0.45);
+            float peak = max(col.r, max(col.g, col.b));
+            if (peak > 1.15) col *= (1.15 + (peak - 1.15) * 0.35) / peak;
+            gl_FragColor = vec4(col, min(0.98, lum * vAlpha));
+            return;
+        }
+
+        // Anisotropic feathered velvet spruce needle spray when in TREE foliage mode, silky orb in HEART/SCATTER!
+        float needleA = length(ruv * vec2(0.76, 1.56));
+        float needleB = length(vec2(ruv.x * 0.90 + ruv.y * 0.54, -ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+        float needleC = length(vec2(ruv.x * 0.90 - ruv.y * 0.54,  ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+        float tuftD = min(needleA, min(needleB, needleC));
+        if (uPrincess > 0.5) {
+            // Extra fine 4th & 5th side fronds for velvety layered pine needle silhouettes
+            float needleD = length(vec2(ruv.x * 0.68 + ruv.y * 0.74, -ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+            float needleE = length(vec2(ruv.x * 0.68 - ruv.y * 0.74,  ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+            tuftD = min(tuftD, min(needleD, needleE));
+        }
+
+        float d = mix(orbD, tuftD, vNeedleMask * (uPrincess > 0.5 ? 0.84 : 0.72));
         if (d > 1.0) discard;
 
-        float core = exp(-d * d * 6.2);
-        float glow = pow(max(0.0, 1.0 - d), 2.15) * 0.70;
-        vec3 col = vColor * (1.14 + core * vHotCore * 0.45);
-        // Smooth highlight roll-off that preserves true multi-color hues (Gold, Ice-Cyan, Snow-Frost, Lavender & Sakura!) without white-out
+        float core = exp(-d * d * (uPrincess > 0.5 ? 5.2 : 6.2));
+        float glow = pow(max(0.0, 1.0 - d), 2.15) * (uPrincess > 0.5 ? 0.62 : 0.70);
+        // Soft velvet edge sheen along needle tips in princess mode
+        float velvetRim = (uPrincess > 0.5 && vNeedleMask > 0.5)
+            ? smoothstep(0.35, 0.88, d) * (1.0 - d) * 0.42 * vDepthAO
+            : 0.0;
+        vec3 col = vColor * (1.14 + core * vHotCore * 0.45 + velvetRim);
+        // Smooth highlight roll-off that preserves true multi-color hues without white-out
+        float peakCap = uPrincess > 0.5 ? 0.90 : 0.78;
         float peak = max(col.r, max(col.g, col.b));
-        if (peak > 0.78) {
-            col *= (0.78 + (peak - 0.78) * 0.45) / peak;
+        if (peak > peakCap) {
+            col *= (peakCap + (peak - peakCap) * 0.45) / peak;
         }
         gl_FragColor = vec4(col, min(0.96, (core + glow) * vAlpha));
     }
@@ -320,13 +440,25 @@ const SNOW_FRAG = /* glsl */ `
 `;
 
 const PINE_CORE_VERT = /* glsl */ `
+    uniform float uTime;
+    uniform float uPrincess;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
 
     void main() {
         vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec3 pos = position;
+        if (uPrincess > 0.5) {
+            float swayMask = smoothstep(0.02, 0.18, uv.y);
+            float worldY = position.y + 2.25;
+            float gustA = sin(uTime * 0.95 + worldY * 0.24 + position.x * 0.16);
+            float gustB = cos(uTime * 0.68 - position.z * 0.20 + worldY * 0.14);
+            float swayAmp = (0.10 + uv.y * 0.13) * swayMask;
+            pos.x += (gustA * 0.85 + gustB * 0.30) * swayAmp;
+            pos.z += (gustB * 0.65 - gustA * 0.22) * swayAmp;
+        }
+        vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
         vNormalView = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
         gl_Position = projectionMatrix * mvPos;
@@ -343,6 +475,7 @@ const PINE_CORE_FRAG = /* glsl */ `
     uniform vec3 uTintD;
     uniform float uColorful;
     uniform float uEvergreen;
+    uniform float uPrincess;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
@@ -351,27 +484,43 @@ const PINE_CORE_FRAG = /* glsl */ `
         if (uOpacity <= 0.004) discard;
         // Wide velvet coverage (pow 0.50) so outer bough tips never get washed out by bright snow behind the tree!
         float facing = clamp(abs(dot(vNormalView, vViewDir)), 0.0, 1.0);
-        float silhouette = pow(facing, 0.50);
+        float silhouette = pow(facing, uPrincess > 0.5 ? 0.58 : 0.50);
 
-        // Whorl-aligned pine shading: tierWave 0 = drooping bough tips (lit sakura), -> 1 = plum hollow under the next tier
+        // Whorl-aligned pine shading: tierWave 0 = drooping bough tips (lit sakura), -> 1 = deep hollow under the next tier
         float hNorm = vUv.y;
         float tierWave = fract(hNorm * uTierFreq + uTierPhase);
-        float tierCrest = 1.0 - smoothstep(0.42, 0.92, tierWave);
+        float tierCrest = 1.0 - smoothstep(uPrincess > 0.5 ? 0.34 : 0.42, 0.92, tierWave);
 
         float bottomFeather = smoothstep(0.0, 0.024, hNorm);
         float topFeather = smoothstep(1.0, 0.93, hNorm);
-        float alpha = clamp(silhouette * 1.32, 0.0, 0.95) * bottomFeather * topFeather * uOpacity;
+        float alpha = clamp(silhouette * (uPrincess > 0.5 ? 1.26 : 1.32), 0.0, 0.95) * bottomFeather * topFeather * uOpacity;
         if (alpha <= 0.005) discard;
 
-        vec3 plumHollow = uTintD * 0.72 + vec3(0.06, 0.015, 0.12);
-        vec3 sakuraBody = uTintA * 0.36 + uTintB * 0.16 + uTintD * 0.24;
-        vec3 goldCrown  = vec3(0.42, 0.24, 0.14);
-        vec3 frostSkirt = vec3(0.26, 0.16, 0.34);
+        vec3 col;
+        if (uPrincess > 0.5) {
+            // Deep dusty-rose velvet interior shadows contrasting luminous sakura crests & warm champagne-gold rim
+            vec3 roseHollow = uTintD * 0.48 + vec3(0.05, 0.015, 0.04);
+            vec3 sakuraVelvet = uTintA * 0.44 + uTintB * 0.16 + uTintD * 0.18;
+            vec3 blushRim = uTintB * 0.58 + uTintC * 0.14;
+            float lobeShade = 0.5 + 0.5 * sin(vUv.x * 62.8318 + hNorm * 18.0);
+            float crest = tierCrest * (0.76 + 0.24 * lobeShade);
+            col = mix(roseHollow, sakuraVelvet, crest);
+            // Soft velvet Fresnel rim along silhouettes so layered boughs pop against the twilight sky
+            float rim = pow(1.0 - facing, 2.2) * tierCrest;
+            col = mix(col, blushRim, rim * 0.42);
+            // Subtle warm champagne-gold glow near the top star
+            col = mix(col, uTintC * 0.48 + uTintB * 0.18, smoothstep(0.68, 0.98, hNorm) * 0.44);
+        } else {
+            vec3 plumHollow = uTintD * 0.72 + vec3(0.06, 0.015, 0.12);
+            vec3 sakuraBody = uTintA * 0.36 + uTintB * 0.16 + uTintD * 0.24;
+            vec3 goldCrown  = vec3(0.42, 0.24, 0.14);
+            vec3 frostSkirt = vec3(0.26, 0.16, 0.34);
 
-        vec3 col = mix(plumHollow, sakuraBody, tierCrest);
-        // Subtle vertical ombre: warm champagne-peach glow near Top Star, dreamy lavender-rose richness on wide lower skirt!
-        col = mix(col, goldCrown, smoothstep(0.70, 0.98, hNorm) * 0.45);
-        col = mix(col, frostSkirt, smoothstep(0.28, 0.0, hNorm) * (1.0 - facing) * 0.42);
+            col = mix(plumHollow, sakuraBody, tierCrest);
+            // Subtle vertical ombre: warm champagne-peach glow near Top Star, dreamy lavender-rose richness on wide lower skirt!
+            col = mix(col, goldCrown, smoothstep(0.70, 0.98, hNorm) * 0.45);
+            col = mix(col, frostSkirt, smoothstep(0.28, 0.0, hNorm) * (1.0 - facing) * 0.42);
+        }
         if (uColorful > 0.5) {
             float spin = fract(hNorm * 4.5 + vUv.x * 1.6);
             vec3 bandCol = vec3(0.72, 0.22, 0.40);
@@ -410,6 +559,8 @@ const GODRAY_VERT = /* glsl */ `
 const GODRAY_FRAG = /* glsl */ `
     uniform float uTime;
     uniform float uOpacity;
+    uniform float uPrincess;
+    uniform float uEvergreen;
     varying vec2 vUv;
     varying vec3 vNormalView;
     varying vec3 vViewDir;
@@ -424,8 +575,16 @@ const GODRAY_FRAG = /* glsl */ `
         float shafts = 0.52 + 0.48 * sin(ang * 9.0 + uTime * 0.32) * cos(ang * 5.0 - uTime * 0.21);
 
         vec3 topGold = vec3(1.0, 0.84, 0.52);
-        vec3 midRose = vec3(1.0, 0.38, 0.68);
-        vec3 col = mix(midRose, topGold, smoothstep(0.35, 0.95, vUv.y));
+        vec3 midCol = vec3(1.0, 0.38, 0.68);
+        if (uEvergreen > 0.5) {
+            // Neutral pine-silver & pale star-gold rays so zero pink leaks onto the blank evergreen tree
+            topGold = vec3(1.0, 0.90, 0.68);
+            midCol = vec3(0.42, 0.72, 0.56);
+        } else if (uPrincess > 0.5) {
+            topGold = vec3(1.0, 0.84, 0.45);
+            midCol = vec3(1.0, 0.62, 0.78);
+        }
+        vec3 col = mix(midCol, topGold, smoothstep(0.35, 0.95, vUv.y));
         float alpha = facing * verticalFade * shafts * uOpacity;
         gl_FragColor = vec4(col, alpha);
     }
@@ -445,6 +604,9 @@ const SIMPLE_GLOW_VERT = /* glsl */ `
     varying float vHotCore;
     varying float vNeedleAng;
     varying float vNeedleMask;
+    varying float vRole;
+    varying float vDepthAO;
+    varying float vTwinkle;
 
     void main() {
         vColor = aColor;
@@ -453,6 +615,9 @@ const SIMPLE_GLOW_VERT = /* glsl */ `
         vHotCore = 0.35;
         vNeedleAng = 0.0;
         vNeedleMask = 0.0;
+        vRole = 0.0;
+        vDepthAO = 1.0;
+        vTwinkle = 0.0;
 
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = aSize * uPixelRatio * (250.0 / max(1.0, -mvPosition.z));
@@ -494,6 +659,9 @@ export class PinkParticleChristmasTree {
         this.audio = audioEngine;
         this.colorful = !!(options && options.colorful);
         this.evergreen = !!(options && options.evergreen);
+        this.isPrincess = !this.evergreen && !this.colorful;
+        this._options = options || {};
+        this.pixelRatio = getEffectivePixelRatio(this._options);
 
         this.rootGroup = new THREE.Group();
         this.scene.add(this.rootGroup);
@@ -545,11 +713,17 @@ export class PinkParticleChristmasTree {
             const ang = Math.atan2(z, x);
 
             // Tapered conical spruce envelope + whorl-aligned scalloped tiers + organic branch lobes
-            const baseR = bottomR * Math.pow(1.0 - hNorm * 0.95, 0.85);
+            let baseR = bottomR * Math.pow(1.0 - hNorm * 0.95, 0.85);
             const tierPos = hNorm * tierFreq + tierPhase;
             const tierFrac = tierPos - Math.floor(tierPos);
-            const tierScallop = 0.82 + 0.18 * Math.pow(1.0 - tierFrac, 1.20);
-            const lobe = 0.93 + 0.07 * Math.sin(ang * 16.0 + hNorm * 22.0);
+            let tierScallop = 0.82 + 0.18 * Math.pow(1.0 - tierFrac, 1.20);
+            let lobe = 0.93 + 0.07 * Math.sin(ang * 16.0 + hNorm * 22.0);
+            if (this.isPrincess) {
+                // Soft bell-curved spruce silhouette + deeper asymmetric branch lobes (breaks up flat cone!)
+                baseR *= (1.0 + 0.065 * Math.sin(hNorm * Math.PI * 1.15) - 0.04 * Math.pow(hNorm, 1.8));
+                tierScallop = 0.74 + 0.26 * Math.pow(1.0 - tierFrac, 1.38);
+                lobe = 0.88 + 0.08 * Math.sin(ang * 11.0 + hNorm * 19.0) + 0.045 * Math.cos(ang * 7.0 - hNorm * 13.0);
+            }
             const targetR = baseR * tierScallop * lobe;
 
             pos.setX(i, Math.cos(ang) * targetR);
@@ -564,11 +738,13 @@ export class PinkParticleChristmasTree {
             vertexShader: PINE_CORE_VERT,
             fragmentShader: PINE_CORE_FRAG,
             uniforms: {
+                uTime: { value: 0 },
                 uOpacity: { value: 0 },
                 uTierFreq: { value: tierFreq },
                 uTierPhase: { value: tierPhase },
                 uColorful: { value: this.colorful ? 1 : 0 },
                 uEvergreen: { value: this.evergreen ? 1 : 0 },
+                uPrincess: { value: this.isPrincess ? 1 : 0 },
                 uTintA: { value: defaultTheme.tintA.clone() },
                 uTintB: { value: defaultTheme.tintB.clone() },
                 uTintC: { value: defaultTheme.tintC.clone() },
@@ -587,15 +763,16 @@ export class PinkParticleChristmasTree {
     }
 
     _buildTreeParticles() {
-        const positions = new Float32Array(TREE_PARTICLE_COUNT * 3);
-        const startPositions = new Float32Array(TREE_PARTICLE_COUNT * 3);
-        const scatterPositions = new Float32Array(TREE_PARTICLE_COUNT * 3);
-        const heartPositions = new Float32Array(TREE_PARTICLE_COUNT * 3);
-        const timings = new Float32Array(TREE_PARTICLE_COUNT * 2);
-        const mixWeights = new Float32Array(TREE_PARTICLE_COUNT * 4);
-        const accentCols = new Float32Array(TREE_PARTICLE_COUNT * 3);
-        const accentMixes = new Float32Array(TREE_PARTICLE_COUNT);
-        const props = new Float32Array(TREE_PARTICLE_COUNT * 3);
+        const particleCount = this.isPrincess ? PRINCESS_TREE_PARTICLE_COUNT : TREE_PARTICLE_COUNT;
+        const positions = new Float32Array(particleCount * 3);
+        const startPositions = new Float32Array(particleCount * 3);
+        const scatterPositions = new Float32Array(particleCount * 3);
+        const heartPositions = new Float32Array(particleCount * 3);
+        const timings = new Float32Array(particleCount * 2);
+        const mixWeights = new Float32Array(particleCount * 4);
+        const accentCols = new Float32Array(particleCount * 3);
+        const accentMixes = new Float32Array(particleCount);
+        const props = new Float32Array(particleCount * 3);
 
         // Rich multi-tone secondary palette complementing the Sakura-Pink main body!
         const jewelLights = [
@@ -607,6 +784,16 @@ export class PinkParticleChristmasTree {
             new THREE.Color('#f0f9ff'), // 5: Crisp Winter Rime-Snow White
             new THREE.Color('#fb7185')  // 6: Velvet Rose-Coral
         ];
+        // Cohesive sakura-pink & champagne-gold princess palette (never magenta #ff1e7a)
+        const princessAccents = [
+            new THREE.Color('#ffd166'), // 0: Champagne Gold
+            new THREE.Color('#fff2cc'), // 1: Warm Ivory Pearl
+            new THREE.Color('#ffd4e8'), // 2: Soft Sakura Blush
+            new THREE.Color('#ff9ec6'), // 3: True Sakura Pink
+            new THREE.Color('#ffe1d6'), // 4: Creamy Peach-Blush
+            new THREE.Color('#fff6fa'), // 5: Delicate Frost-Petal White
+            new THREE.Color('#8a4a63')  // 6: Deep Dusty-Rose Shadow
+        ];
 
         // 13 overlapping whorls of radiating spruce boughs (~170 primary branches) between FOLIAGE_BASE_Y and FOLIAGE_TOP_Y
         const boughs = [];
@@ -614,17 +801,24 @@ export class PinkParticleChristmasTree {
             const wNorm = w / (WHORLS - 1); // 0 = bottom wide skirt, 1 = upper crown
             const baseY = FOLIAGE_BASE_Y + w * WHORL_SPACING;
             const branchCount = Math.max(7, Math.round(20 - wNorm * 13));
-            const baseLen = FOLIAGE_BASE_R * Math.pow(1.0 - wNorm * 0.92, 0.86);
+            let baseLen = FOLIAGE_BASE_R * Math.pow(1.0 - wNorm * 0.92, 0.86);
+            if (this.isPrincess) {
+                // Graceful slightly fuller mid-lower bell curve + subtle alternating whorl swell (less rigid cone)
+                const tierWave = (w % 2 === 0) ? 1.055 : 0.945;
+                baseLen *= (1.0 + 0.065 * Math.sin(wNorm * Math.PI * 1.15) - 0.035 * Math.pow(wNorm, 1.8)) * tierWave;
+            }
             const whorlTwist = w * 1.18;
             // Bottom two whorls sweep out nearly level, giving the skirt a crisp hem above the trunk, gifts & pets
             const skirtGuard = w === 0 ? 0.40 : (w === 1 ? 0.75 : 1.0);
 
             for (let b = 0; b < branchCount; b++) {
-                const az = (b / branchCount) * Math.PI * 2 + whorlTwist + (Math.random() - 0.5) * 0.16;
-                const len = baseLen * (0.90 + Math.random() * 0.20);
-                const droop = (0.92 + Math.random() * 0.28) * (1.0 - wNorm * 0.52) * skirtGuard;
+                const az = (b / branchCount) * Math.PI * 2 + whorlTwist + (Math.random() - 0.5) * (this.isPrincess ? 0.24 : 0.16);
+                const lenJitter = this.isPrincess ? (0.82 + Math.random() * 0.34) : (0.90 + Math.random() * 0.20);
+                const len = baseLen * lenJitter;
+                const droopBase = this.isPrincess ? (1.02 + Math.random() * 0.34) : (0.92 + Math.random() * 0.28);
+                const droop = droopBase * (1.0 - wNorm * 0.50) * skirtGuard;
                 boughs.push({
-                    y: baseY + (Math.random() - 0.5) * 0.30,
+                    y: baseY + (Math.random() - 0.5) * (this.isPrincess ? 0.42 : 0.30),
                     az,
                     cosA: Math.cos(az),
                     sinA: Math.sin(az),
@@ -646,12 +840,12 @@ export class PinkParticleChristmasTree {
         }
 
         const foliageSpan = FOLIAGE_TOP_Y - FOLIAGE_BASE_Y;
-        const BULB_COUNT = 300;
-        const ribbonEnd = TREE_PARTICLE_COUNT * 0.085;
-        const barkEnd = TREE_PARTICLE_COUNT * 0.115;
-        const crownEnd = TREE_PARTICLE_COUNT * 0.13;
+        const BULB_COUNT = this.isPrincess ? 420 : 300;
+        const ribbonEnd = Math.floor(particleCount * (this.isPrincess ? 0.072 : 0.085));
+        const barkEnd = Math.floor(particleCount * (this.isPrincess ? 0.098 : 0.115));
+        const crownEnd = Math.floor(particleCount * (this.isPrincess ? 0.115 : 0.13));
 
-        for (let i = 0; i < TREE_PARTICLE_COUNT; i++) {
+        for (let i = 0; i < particleCount; i++) {
             const i3 = i * 3;
             const i4 = i * 4;
             const isPioneer = i < PIONEER_COUNT;
@@ -687,13 +881,22 @@ export class PinkParticleChristmasTree {
                 tx = Math.cos(ang) * r;
                 tz = Math.sin(ang) * r;
 
-                wA = 0.30; wB = 0.35; wC = 0.35; wD = 0.0;
-                accCol = jewelLights[k % 5]; // Gold, Ice-Blue, Lavender, Peach-Coral, Mint-Emerald!
-                accMix = 0.92;
-                baseSize = 1.68 + (k % 3) * 0.26;
+                if (this.isPrincess) {
+                    // Warm champagne-gold, ivory pearl & soft sakura-blush fairy bulbs (never harsh cyan/magenta)
+                    const bulbPalette = [0, 0, 1, 2, 0, 3];
+                    wA = 0.22; wB = 0.28; wC = 0.50; wD = 0.0;
+                    accCol = princessAccents[bulbPalette[k % bulbPalette.length]];
+                    accMix = 0.88;
+                    baseSize = 1.75 + (k % 3) * 0.28;
+                } else {
+                    wA = 0.30; wB = 0.35; wC = 0.35; wD = 0.0;
+                    accCol = jewelLights[k % 5]; // Gold, Ice-Blue, Lavender, Peach-Coral, Mint-Emerald!
+                    accMix = 0.92;
+                    baseSize = 1.68 + (k % 3) * 0.26;
+                }
                 role = 2;
             } else if (i < ribbonEnd) {
-                // Triple Flowing Stardust Ribbons (Champagne-Gold, Aurora Ice-Blue/Lavender & Peach-Sakura!)
+                // Triple Flowing Stardust Ribbons
                 const strand = i % 3;
                 const u = (i - (PIONEER_COUNT + BULB_COUNT)) / (ribbonEnd - (PIONEER_COUNT + BULB_COUNT));
                 const hNorm = (1.0 - Math.sqrt(1.0 - Math.max(0, Math.min(1, u)) * 0.97)) * 0.96;
@@ -705,7 +908,21 @@ export class PinkParticleChristmasTree {
                 tx = Math.cos(ang) * (baseR + radialJitter);
                 tz = Math.sin(ang) * (baseR + radialJitter);
 
-                if (strand === 0) {
+                if (this.isPrincess) {
+                    if (strand === 0) {
+                        wA = 0.10; wB = 0.12; wC = 0.78; wD = 0.0;
+                        accCol = princessAccents[0]; // Champagne gold
+                        accMix = 0.58;
+                    } else if (strand === 1) {
+                        wA = 0.38; wB = 0.44; wC = 0.18; wD = 0.0;
+                        accCol = princessAccents[2]; // Soft sakura blush
+                        accMix = 0.52;
+                    } else {
+                        wA = 0.20; wB = 0.42; wC = 0.38; wD = 0.0;
+                        accCol = princessAccents[1]; // Warm ivory pearl
+                        accMix = 0.50;
+                    }
+                } else if (strand === 0) {
                     // 24K Champagne-Gold Ribbon
                     wA = 0.12; wB = 0.14; wC = 0.74; wD = 0.0;
                     accCol = jewelLights[0];
@@ -861,47 +1078,56 @@ export class PinkParticleChristmasTree {
                         }
                     }
                     baseSize = (0.82 + Math.random() * 0.36) * lowerPlushScale;
-                } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.24 || (bough.wNorm < 0.24 && clusterB > -0.05))) {
-                    // 1. Delicate Scalloped Winter Rime-Snow & Ice-Blue Frosted Tips (~11% crisp winter frost!)
-                    wA = 0.22; wB = 0.50; wC = 0.28; wD = 0.0;
-                    accCol = (clusterA > 0.20) ? jewelLights[1] : jewelLights[5]; // Crisp Snow-White & Frost Ice-Blue!
-                    accMix = 0.76;
-                    baseSize = (0.88 + Math.random() * 0.42) * lowerPlushScale;
-                } else if (bough.wNorm > 0.80 && clusterA > 0.05) {
-                    // 2. Soft Golden Bethlehem-Star Crown Kiss cascading into Sakura-Pink!
-                    const crownT = (bough.wNorm - 0.80) / 0.20;
-                    wA = 0.38 * (1.0 - crownT * 0.6); wB = 0.30; wC = 0.32 + 0.24 * crownT; wD = 0.0;
-                    accCol = jewelLights[0];
-                    accMix = 0.42 + crownT * 0.25;
-                    baseSize = (0.88 + Math.random() * 0.42) * lowerPlushScale;
-                } else if (clusterA > 0.56 && tipFactor > 0.42) {
-                    // 3. Macro Warm Champagne-Gold & Sunset Apricot-Peach Blossom Clusters (~14% of boughs)
-                    wA = 0.34; wB = 0.28; wC = 0.38; wD = 0.0;
-                    accCol = (clusterB > 0.0) ? jewelLights[0] : jewelLights[3];
-                    accMix = 0.62;
-                    baseSize = (0.88 + Math.random() * 0.42) * lowerPlushScale;
-                } else if (clusterA < -0.54 && tipFactor > 0.42) {
-                    // 4. Macro Dreamy Wisteria-Lavender & Aurora Ice-Blue Blossom Clusters (~12% of boughs)
-                    wA = 0.34; wB = 0.42; wC = 0.14; wD = 0.10;
-                    accCol = (clusterB > 0.25) ? jewelLights[1] : jewelLights[2];
-                    accMix = 0.66;
-                    baseSize = (0.86 + Math.random() * 0.40) * lowerPlushScale;
-                } else if (tipFactor > 0.34) {
-                    // 5. Dominant Romantic Sakura-Pink, Raspberry & Soft Blush Main Body (~62% unmistakably Pink!)
-                    const blushShift = 0.5 + 0.5 * clusterB;
-                    wA = 0.46 + 0.26 * blushShift;
-                    wB = 0.42 - 0.20 * blushShift;
+                } else if (tipFactor > 0.70 && clusterA > 0.18 && nyOff > -0.02 && Math.random() < 0.36) {
+                    // 1. Layered 5-Petal Sakura Blossom Clusters perched organically on outer sweeping boughs!
+                    const paleBlush = clusterB > 0.10;
+                    wA = paleBlush ? 0.34 : 0.62;
+                    wB = paleBlush ? 0.60 : 0.34;
                     wC = 0.06;
+                    wD = 0.0;
+                    accCol = paleBlush ? princessAccents[2] : princessAccents[3];
+                    accMix = 0.48;
+                    baseSize = (1.18 + Math.random() * 0.52) * lowerPlushScale;
+                    role = 4;
+                } else if (tipFactor > 0.88 && nyOff > 0.03 && (clusterB > 0.26 || (bough.wNorm < 0.24 && clusterB > 0.0))) {
+                    // 2. Delicate Frost-Petal & Soft Blush Tips (~9% luminous winter frost without harsh cyan)
+                    wA = 0.24; wB = 0.58; wC = 0.18; wD = 0.0;
+                    accCol = princessAccents[5]; // Delicate frost-petal white
+                    accMix = 0.62;
+                    baseSize = (0.86 + Math.random() * 0.38) * lowerPlushScale;
+                    role = 0;
+                } else if (bough.wNorm > 0.78 && clusterA > 0.02) {
+                    // 3. Soft Champagne-Gold Star-Crown Kiss cascading into Sakura-Pink
+                    const crownT = (bough.wNorm - 0.78) / 0.22;
+                    wA = 0.38 * (1.0 - crownT * 0.55); wB = 0.32; wC = 0.30 + 0.26 * crownT; wD = 0.0;
+                    accCol = princessAccents[0]; // Champagne gold
+                    accMix = 0.45 + crownT * 0.24;
+                    baseSize = (0.86 + Math.random() * 0.40) * lowerPlushScale;
+                    role = 0;
+                } else if (clusterA > 0.52 && tipFactor > 0.44) {
+                    // 4. Warm Champagne-Gold & Creamy Peach-Blush Velvet Sprays
+                    wA = 0.36; wB = 0.34; wC = 0.30; wD = 0.0;
+                    accCol = (clusterB > 0.05) ? princessAccents[0] : princessAccents[4];
+                    accMix = 0.50;
+                    baseSize = (0.86 + Math.random() * 0.40) * lowerPlushScale;
+                    role = 0;
+                } else if (tipFactor > 0.36) {
+                    // 5. Dominant Romantic Sakura-Pink & Soft Blush Velvet Needles (#ff9ec6 / #ffd4e8)
+                    const blushShift = 0.5 + 0.5 * clusterB;
+                    wA = 0.48 + 0.26 * blushShift;
+                    wB = 0.42 - 0.22 * blushShift;
+                    wC = 0.04;
                     wD = 0.06;
                     baseSize = (0.86 + Math.random() * 0.42) * lowerPlushScale;
+                    role = 0;
                 } else {
-                    // 6. Sculptural Deep Mulberry-Plum & Velvet-Rose Inner Bough Shadows (defines the 13 lush 3D tiers!)
-                    wA = 0.34; wB = 0.16; wC = 0.08; wD = 0.42;
-                    accCol = jewelLights[2];
-                    accMix = 0.24;
-                    baseSize = (0.82 + Math.random() * 0.38) * lowerPlushScale;
+                    // 6. Deep Dusty-Rose Velvet Inner Bough Shadows (#8a4a63, sculpts the 13 lush 3D tiers!)
+                    wA = 0.26; wB = 0.10; wC = 0.04; wD = 0.60;
+                    accCol = princessAccents[6];
+                    accMix = 0.28;
+                    baseSize = (0.84 + Math.random() * 0.38) * lowerPlushScale;
+                    role = 0;
                 }
-                role = 0;
             }
 
             positions[i3] = tx;
@@ -947,7 +1173,7 @@ export class PinkParticleChristmasTree {
                     target: new THREE.Vector3(tx, ty, tz)
                 });
             } else {
-                const normIdx = (i - PIONEER_COUNT) / (TREE_PARTICLE_COUNT - PIONEER_COUNT);
+                const normIdx = (i - PIONEER_COUNT) / (particleCount - PIONEER_COUNT);
                 const accelCurve = Math.pow(normIdx, 0.36);
                 delay = 2.05 + accelCurve * 6.80 + (Math.random() * 0.16);
                 duration = 1.05 + Math.random() * 0.22;
@@ -992,12 +1218,13 @@ export class PinkParticleChristmasTree {
             uniforms: {
                 uAssembleTime: { value: 0 },
                 uTime: { value: 0 },
-                uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+                uPixelRatio: { value: this.pixelRatio },
                 uMorphScatter: { value: 0 },
                 uMorphHeart: { value: 0 },
                 uAudioBass: { value: 0 },
                 uAudioHigh: { value: 0 },
                 uGlowBoost: { value: 1.12 },
+                uPrincess: { value: this.isPrincess ? 1 : 0 },
                 uTintA: { value: defaultTheme.tintA.clone() },
                 uTintB: { value: defaultTheme.tintB.clone() },
                 uTintC: { value: defaultTheme.tintC.clone() },
@@ -1035,7 +1262,15 @@ export class PinkParticleChristmasTree {
         }
         trunkGeo.computeVertexNormals();
 
-        const trunkMat = new THREE.MeshStandardMaterial({
+        const trunkMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
+            color: 0x7a3448,
+            emissive: 0x2c0d18,
+            emissiveIntensity: 0.24,
+            metalness: 0.14,
+            roughness: 0.78,
+            transparent: true,
+            opacity: 0.96
+        } : {
             color: 0x6b2436,
             emissive: 0x3b0d1d,
             emissiveIntensity: 0.34,
@@ -1066,18 +1301,24 @@ export class PinkParticleChristmasTree {
             fragmentShader: /* glsl */ `
                 uniform float uTime;
                 uniform float uOpacity;
+                uniform float uEvergreen;
                 varying vec2 vLocalXZ;
                 void main() {
                     float r = length(vLocalXZ);
                     if (r > 5.6 || uOpacity <= 0.005) discard;
                     float mask = smoothstep(5.5, 1.6, r);
-                    vec3 rootSnow = mix(vec3(0.33, 0.33, 0.39), vec3(0.42, 0.35, 0.39), exp(-r * r * 0.14));
+                    float t = exp(-r * r * 0.14);
+                    // Keep neutral cool winter snow on evergreen so zero lavender/pink leaks onto the blank snowfield
+                    vec3 outerCol = uEvergreen > 0.5 ? vec3(0.32, 0.36, 0.40) : vec3(0.33, 0.33, 0.39);
+                    vec3 innerCol = uEvergreen > 0.5 ? vec3(0.37, 0.41, 0.44) : vec3(0.42, 0.36, 0.40);
+                    vec3 rootSnow = mix(outerCol, innerCol, t);
                     gl_FragColor = vec4(rootSnow, mask * 0.88 * uOpacity);
                 }
             `,
             uniforms: {
                 uTime: { value: 0 },
-                uOpacity: { value: 0 }
+                uOpacity: { value: 0 },
+                uEvergreen: { value: this.evergreen ? 1 : 0 }
             },
             transparent: true,
             depthWrite: false
@@ -1088,7 +1329,7 @@ export class PinkParticleChristmasTree {
         this.trunkGroup.add(snowSkirtMesh);
 
         // Warm Hearth PointLight under lowest boughs so Trunk, Snow Skirt & 7 Gift Boxes glow richly!
-        this.baseWarmLight = new THREE.PointLight(0xffb870, 0, 19);
+        this.baseWarmLight = new THREE.PointLight(this.isPrincess ? 0xffd194 : 0xffb870, 0, 19);
         this.baseWarmLight.position.set(0, -9.6, 0);
         this.trunkGroup.add(this.baseWarmLight);
         this.trunkGroup.scale.setScalar(0.0001);
@@ -1102,8 +1343,8 @@ export class PinkParticleChristmasTree {
             uniforms: {
                 uTime: { value: 0 },
                 uOpacity: { value: 0 },
-                uColA: { value: new THREE.Color('#ffb703') },
-                uColB: { value: new THREE.Color('#fff0b3') }
+                uColA: { value: new THREE.Color(this.isPrincess ? '#ffd166' : '#ffb703') },
+                uColB: { value: new THREE.Color(this.isPrincess ? '#fff4cc' : '#fff0b3') }
             },
             transparent: true,
             depthWrite: false,
@@ -1115,8 +1356,8 @@ export class PinkParticleChristmasTree {
             uniforms: {
                 uTime: { value: 0 },
                 uOpacity: { value: 0 },
-                uColA: { value: new THREE.Color('#ff5da2') },
-                uColB: { value: new THREE.Color('#ffd6e8') }
+                uColA: { value: new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff5da2') },
+                uColB: { value: new THREE.Color(this.isPrincess ? '#ffd4e8' : '#ffd6e8') }
             },
             transparent: true,
             depthWrite: false,
@@ -1125,10 +1366,14 @@ export class PinkParticleChristmasTree {
         this.ribbonMats.push(garlandMatGold, garlandMatPink);
 
         const pearlGeo = new THREE.SphereGeometry(0.115, 10, 10);
-        const pearlGoldMat = new THREE.MeshStandardMaterial({
+        const pearlGoldMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
+            color: 0xffe9a3, emissive: 0xb87d14, emissiveIntensity: 0.62, metalness: 0.96, roughness: 0.10
+        } : {
             color: 0xfff3c4, emissive: 0xd97706, emissiveIntensity: 0.72, metalness: 0.92, roughness: 0.12
         });
-        const pearlRoseMat = new THREE.MeshStandardMaterial({
+        const pearlRoseMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
+            color: 0xffd4e8, emissive: 0xc96b92, emissiveIntensity: 0.52, metalness: 0.86, roughness: 0.14
+        } : {
             color: 0xffd6e8, emissive: 0xdb2777, emissiveIntensity: 0.65, metalness: 0.88, roughness: 0.14
         });
 
@@ -1183,7 +1428,9 @@ export class PinkParticleChristmasTree {
             fragmentShader: GODRAY_FRAG,
             uniforms: {
                 uTime: { value: 0 },
-                uOpacity: { value: 0 }
+                uOpacity: { value: 0 },
+                uPrincess: { value: this.isPrincess ? 1 : 0 },
+                uEvergreen: { value: this.evergreen ? 1 : 0 }
             },
             transparent: true,
             depthWrite: false,
@@ -1195,12 +1442,19 @@ export class PinkParticleChristmasTree {
         this.godRayMesh.renderOrder = 1;
         this.decorGroup.add(this.godRayMesh);
 
-        // 2. 72 Real 3D PBR Ornaments (Warm Gold, Ice Cyan, Ruby Rose, Emerald & Lavender Baubles + Crystals + Bows)
+        // 2. Real 3D PBR Ornaments (Baubles + Crystals + Bows)
         const sphereGeo = new THREE.SphereGeometry(0.32, 16, 16);
         const crystalGeo = new THREE.OctahedronGeometry(0.35, 0);
         const bowLoopGeo = new THREE.TorusGeometry(0.22, 0.058, 8, 16);
 
-        const ornMaterials = [
+        const ornMaterials = this.isPrincess ? [
+            // Royal sakura & champagne-gold suite (never cyan/emerald/magenta clash)
+            new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0x8a5a08, emissiveIntensity: 0.48, metalness: 0.96, roughness: 0.10 }), // Mirror champagne gold
+            new THREE.MeshStandardMaterial({ color: 0xfff0c2, emissive: 0x7c5a18, emissiveIntensity: 0.42, metalness: 0.92, roughness: 0.12 }), // Warm ivory champagne
+            new THREE.MeshStandardMaterial({ color: 0xffb3d1, emissive: 0x7a3150, emissiveIntensity: 0.36, metalness: 0.84, roughness: 0.16 }), // Brushed sakura rose-gold
+            new THREE.MeshStandardMaterial({ color: 0xffd4e8, emissive: 0x6e3a52, emissiveIntensity: 0.34, metalness: 0.80, roughness: 0.14 }), // Soft sakura pearl
+            new THREE.MeshStandardMaterial({ color: 0xf4b942, emissive: 0x784a06, emissiveIntensity: 0.46, metalness: 0.95, roughness: 0.14 })  // Rich antique gold
+        ] : [
             new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0x785006, emissiveIntensity: 0.55, metalness: 0.95, roughness: 0.12 }),
             new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0e4f68, emissiveIntensity: 0.50, metalness: 0.88, roughness: 0.14 }),
             new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0x691028, emissiveIntensity: 0.48, metalness: 0.82, roughness: 0.18 }),
@@ -1260,9 +1514,9 @@ export class PinkParticleChristmasTree {
         this.cometColors = new Float32Array(total * 3);
         this.cometPhases = new Float32Array(total);
 
-        const cGold = new THREE.Color('#fde68a');
-        const cPink = new THREE.Color('#ff5da2');
-        const cCyan = new THREE.Color('#67e8f9');
+        const cGold = new THREE.Color(this.isPrincess ? '#ffd166' : '#fde68a');
+        const cPink = new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff5da2');
+        const cCyan = new THREE.Color(this.isPrincess ? '#ffd4e8' : '#67e8f9');
 
         for (let i = 0; i < PIONEER_COUNT; i++) {
             const tipCol = i % 3 === 0 ? cCyan : cPink;
@@ -1288,8 +1542,9 @@ export class PinkParticleChristmasTree {
             fragmentShader: TREE_FRAG,
             uniforms: {
                 uTime: { value: 0 },
-                uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-                uGlobalAlpha: { value: 1.0 }
+                uPixelRatio: { value: this.pixelRatio },
+                uGlobalAlpha: { value: 1.0 },
+                uPrincess: { value: 0.0 }
             },
             transparent: true,
             depthWrite: false,
@@ -1316,9 +1571,9 @@ export class PinkParticleChristmasTree {
         });
 
         const roseAccentMat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color('#ffd6e8'),
-            emissive: new THREE.Color('#ff4da6'),
-            emissiveIntensity: 1.65,
+            color: new THREE.Color(this.isPrincess ? '#ffd4e8' : '#ffd6e8'),
+            emissive: new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff4da6'),
+            emissiveIntensity: this.isPrincess ? 1.35 : 1.65,
             metalness: 0.85,
             roughness: 0.15
         });
@@ -1420,9 +1675,9 @@ export class PinkParticleChristmasTree {
         this.groundBaseRadii = new Float32Array(GROUND_PARTICLE_COUNT);
         this.groundAngles = new Float32Array(GROUND_PARTICLE_COUNT);
 
-        const cPink = new THREE.Color('#ff6eb4');
-        const cCyan = new THREE.Color('#7dd3fc');
-        const cGold = new THREE.Color('#fcd34d');
+        const cPink = new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff6eb4');
+        const cCyan = new THREE.Color(this.isPrincess ? '#ffd4e8' : '#7dd3fc');
+        const cGold = new THREE.Color(this.isPrincess ? '#ffd166' : '#fcd34d');
         const cSnow = new THREE.Color('#f7fbff');
         const cIce = new THREE.Color('#dbeafe');
 
@@ -1458,8 +1713,9 @@ export class PinkParticleChristmasTree {
             fragmentShader: TREE_FRAG,
             uniforms: {
                 uTime: { value: 0 },
-                uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-                uGlobalAlpha: { value: 0.0 }
+                uPixelRatio: { value: this.pixelRatio },
+                uGlobalAlpha: { value: 0.0 },
+                uPrincess: { value: 0.0 }
             },
             transparent: true,
             depthWrite: false,
@@ -1513,7 +1769,7 @@ export class PinkParticleChristmasTree {
             fragmentShader: SNOW_FRAG,
             uniforms: {
                 uTime: { value: 0 },
-                uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+                uPixelRatio: { value: this.pixelRatio },
                 uGlobalAlpha: { value: 0.0 }
             },
             transparent: true,
@@ -1547,8 +1803,8 @@ export class PinkParticleChristmasTree {
         group.add(frame, photo);
 
         const hNorm = 0.16 + ((idx * 0.19) % 0.68);
-        const y = -11.0 + hNorm * 22.0;
-        const r = 9.2 * Math.pow(1.0 - hNorm, 0.88) + 0.55;
+        const y = FOLIAGE_BASE_Y + 0.35 + hNorm * (FOLIAGE_TOP_Y - FOLIAGE_BASE_Y - 0.70);
+        const r = FOLIAGE_BASE_R * Math.pow(1.0 - hNorm, 0.88) + 0.55;
         const ang = idx * 2.2;
 
         const treePos = new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r);
@@ -1584,7 +1840,10 @@ export class PinkParticleChristmasTree {
     }
 
     applyTheme(themeKey) {
-        const theme = PINK_THEMES[themeKey] || PINK_THEMES.symphony;
+        const fallbackKey = this.evergreen ? 'evergreen' : (this.colorful ? 'festival' : 'symphony');
+        const resolvedKey = PINK_THEMES[themeKey] ? themeKey : fallbackKey;
+        const theme = PINK_THEMES[resolvedKey];
+        const isEvergreenTheme = resolvedKey === 'evergreen';
         this.treeMaterial.uniforms.uTintA.value.copy(theme.tintA);
         this.treeMaterial.uniforms.uTintB.value.copy(theme.tintB);
         this.treeMaterial.uniforms.uTintC.value.copy(theme.tintC);
@@ -1594,6 +1853,13 @@ export class PinkParticleChristmasTree {
             this.pineCoreMat.uniforms.uTintB.value.copy(theme.tintB);
             this.pineCoreMat.uniforms.uTintC.value.copy(theme.tintC);
             this.pineCoreMat.uniforms.uTintD.value.copy(theme.tintD);
+            this.pineCoreMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+        }
+        if (this.godRayMat) {
+            this.godRayMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+        }
+        if (this.snowSkirtMat) {
+            this.snowSkirtMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
         }
         return theme;
     }
@@ -1626,8 +1892,9 @@ export class PinkParticleChristmasTree {
         this.pioneerArrivals.forEach(p => { p.fired = false; });
     }
 
-    onResize() {
-        const pr = Math.min(window.devicePixelRatio || 1, 2);
+    onResize(explicitPr) {
+        const pr = getEffectivePixelRatio(this._options, explicitPr);
+        this.pixelRatio = pr;
         this.treeMaterial.uniforms.uPixelRatio.value = pr;
         this.cometMaterial.uniforms.uPixelRatio.value = pr;
         this.groundMaterial.uniforms.uPixelRatio.value = pr;
@@ -1653,6 +1920,7 @@ export class PinkParticleChristmasTree {
         const treeSolidFactor = (1.0 - this.morphScatter) * (1.0 - this.morphHeart);
         if (this.pineCoreMat) {
             const coreAppear = THREE.MathUtils.smoothstep(assembleTime, 4.2, 8.6) * treeSolidFactor;
+            this.pineCoreMat.uniforms.uTime.value = elapsed;
             this.pineCoreMat.uniforms.uOpacity.value = coreAppear * 0.94;
         }
         const trunkAppear = THREE.MathUtils.smoothstep(assembleTime, 6.2, 9.2) * treeSolidFactor;
@@ -1735,12 +2003,13 @@ export class PinkParticleChristmasTree {
         }
 
         // Top Bethlehem Star + Twin Rotating Celestial Rings
+        const calmBass = Math.min(0.65, bass);
         let targetStarScale = 0.0001;
         if (assembleTime >= 9.35) {
             const bloomP = Math.min(1, (assembleTime - 9.35) / 0.85);
             const pop = bloomP < 1 ? (1 + Math.sin(bloomP * Math.PI) * 0.35) * bloomP : 1.0;
             targetStarScale = pop * (1.0 - this.morphHeart * 0.98) * (1.0 - this.morphScatter * 0.55);
-            this.starLight.intensity = 2.8 * targetStarScale + bass * 1.8;
+            this.starLight.intensity = 2.8 * targetStarScale + (this.isPrincess ? calmBass * 0.72 : bass * 1.8);
         }
         const curScale = THREE.MathUtils.lerp(this.topStarGroup.scale.x, Math.max(0.0001, targetStarScale), Math.min(1, dt * 8));
         this.topStarGroup.scale.setScalar(curScale);
@@ -1748,7 +2017,7 @@ export class PinkParticleChristmasTree {
         this.astroRingA.rotation.z = elapsed * 1.15;
         this.astroRingB.rotation.x = elapsed * -0.95;
         if (this.starHalo) {
-            const haloPulse = 8.4 + Math.sin(elapsed * 3.0) * 0.55 + bass * 1.2;
+            const haloPulse = 8.4 + Math.sin(elapsed * 3.0) * 0.45 + (this.isPrincess ? calmBass * 0.48 : bass * 1.2);
             this.starHalo.scale.set(haloPulse, haloPulse, 1);
             this.starHalo.material.opacity = 0.76;
         }

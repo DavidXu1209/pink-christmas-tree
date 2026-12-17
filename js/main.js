@@ -28,14 +28,19 @@ import { HandGestureController } from './gestures.js';
 import { SITE } from 'site-config';
 
 // --- Scene & Renderer ---
+document.body.dataset.site = SITE.id;
 const container = document.getElementById('webgl-container');
 const wandCanvas = document.getElementById('calligraphy-canvas');
 
 const naturalNightSky = SITE.skyPalette === 'natural';
+const isPrincess = SITE.id === 'princess' && !SITE.evergreen && !SITE.colorful;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(naturalNightSky ? 0x060b18 : 0x110c28);
-scene.fog = new THREE.FogExp2(naturalNightSky ? 0x0a1428 : 0x1f1235, naturalNightSky ? 0.0030 : 0.0032);
+scene.background = new THREE.Color(naturalNightSky ? 0x060b18 : (isPrincess ? 0x0b0a1f : 0x110c28));
+scene.fog = new THREE.FogExp2(
+    naturalNightSky ? 0x0a1428 : (isPrincess ? 0x160f2b : 0x1f1235),
+    naturalNightSky ? 0.0030 : (isPrincess ? 0.0028 : 0.0032)
+);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 360);
 
@@ -48,34 +53,72 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = isPrincess ? 1.12 : 1.15;
 container.appendChild(renderer.domElement);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+if (isPrincess) {
+    // Dampen RoomEnvironment studio panels so chrome baubles reflect warm gold/sakura/moonstone lights instead of white boxes
+    scene.environmentIntensity = 0.42;
+}
 pmrem.dispose();
 
 // Multi-Tone Enchanted Lighting (Warm Champagne + Sakura + Twilight Ice-Blue Rim)
-const ambientLight = new THREE.AmbientLight(naturalNightSky ? 0xc8d8f0 : 0xffe8f2, naturalNightSky ? 0.48 : 0.62);
+const ambientLight = new THREE.AmbientLight(
+    naturalNightSky ? 0xc8d8f0 : (isPrincess ? 0xffe6f0 : 0xffe8f2),
+    naturalNightSky ? 0.48 : (isPrincess ? 0.44 : 0.62)
+);
 scene.add(ambientLight);
 
-const spotGold = new THREE.SpotLight(naturalNightSky ? 0xffe4a8 : 0xffd166, naturalNightSky ? 400 : 460);
-spotGold.position.set(24, 34, 28);
-spotGold.angle = 0.58;
-spotGold.penumbra = 0.65;
+if (isPrincess) {
+    // Sky-to-ground blush/plum fill for richer shadow separation on 3D baubles & snowfield gifts
+    const hemiLight = new THREE.HemisphereLight(0xffd6eb, 0x241336, 0.48);
+    scene.add(hemiLight);
+}
+
+const spotGold = new THREE.SpotLight(
+    naturalNightSky ? 0xffe4a8 : (isPrincess ? 0xffd98a : 0xffd166),
+    naturalNightSky ? 400 : (isPrincess ? 520 : 460)
+);
+spotGold.position.set(isPrincess ? 22 : 24, 34, isPrincess ? 26 : 28);
+spotGold.angle = isPrincess ? 0.54 : 0.58;
+spotGold.penumbra = isPrincess ? 0.72 : 0.65;
 scene.add(spotGold);
 
-const spotCyan = new THREE.SpotLight(0x67e8f9, 340);
-spotCyan.position.set(-28, 24, -20);
-spotCyan.angle = 0.62;
-spotCyan.penumbra = 0.7;
+// Princess moonstone-ice rim aligned toward the crescent moon at (-30, 24, -76); blank keeps cool cyan
+const spotCyan = new THREE.SpotLight(isPrincess ? 0x9be4ff : 0x67e8f9, isPrincess ? 440 : 340);
+spotCyan.position.set(isPrincess ? -24 : -28, 24, isPrincess ? -28 : -20);
+spotCyan.angle = isPrincess ? 0.58 : 0.62;
+spotCyan.penumbra = isPrincess ? 0.75 : 0.7;
 scene.add(spotCyan);
 
-const spotSakura = new THREE.SpotLight(naturalNightSky ? 0xa8d4ff : 0xff4da6, naturalNightSky ? 260 : 320);
-spotSakura.position.set(0, 16, 32);
-spotSakura.angle = 0.65;
-spotSakura.penumbra = 0.75;
+// Soft off-axis sakura blossom fill for princess (no neon magenta); blank stays cool blue
+const spotSakura = new THREE.SpotLight(
+    naturalNightSky ? 0xa8d4ff : (isPrincess ? 0xffb7d5 : 0xff4da6),
+    naturalNightSky ? 260 : (isPrincess ? 260 : 320)
+);
+spotSakura.position.set(isPrincess ? -10 : 0, isPrincess ? 14 : 16, isPrincess ? 30 : 32);
+spotSakura.angle = isPrincess ? 0.68 : 0.65;
+spotSakura.penumbra = isPrincess ? 0.85 : 0.75;
 scene.add(spotSakura);
+
+let pointLakeBounce = null;
+if (isPrincess) {
+    // Back-right rose-gold rim to silhouette the crown and ornaments against the indigo-plum sky
+    const spotRoseRim = new THREE.SpotLight(0xffb8d9, 460);
+    spotRoseRim.position.set(26, 24, -24);
+    spotRoseRim.angle = 0.54;
+    spotRoseRim.penumbra = 0.78;
+    spotRoseRim.target.position.set(0, 3.5, 0);
+    scene.add(spotRoseRim);
+    scene.add(spotRoseRim.target);
+
+    // Subtle warm sakura bounce from the lit mirror lake onto the 7 PBR gift boxes & lower boughs
+    pointLakeBounce = new THREE.PointLight(0xffc2dd, 28, 34, 1.8);
+    pointLakeBounce.position.set(0, -9.2, 8);
+    scene.add(pointLakeBounce);
+}
 
 // Post-Processing Cinematic Unreal Bloom (calibrated so fireworks & calligraphy stay saturated & razor-sharp!)
 const renderPass = new RenderPass(scene, camera);
@@ -117,7 +160,7 @@ composer.addPass(vignettePass);
 // Smooth Damped 3D Orbit Controls
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.048;
+controls.dampingFactor = isPrincess ? 0.036 : 0.048;
 controls.enablePan = false;
 controls.minDistance = 18;
 controls.maxDistance = 88;
@@ -135,6 +178,12 @@ if (SITE.evergreen || SITE.colorful) {
     bloomPass.strength = 0.20;
     bloomPass.threshold = 0.70;
     tree.setGlowBoost(0.64);
+} else if (isPrincess) {
+    // Richer sakura halo strictly under white-out cap (0.36); threshold protects pinpoint stars & mid-tone pink
+    bloomPass.strength = 0.30;
+    bloomPass.radius = 0.48;
+    bloomPass.threshold = 0.68;
+    tree.setGlowBoost(0.50);
 } else {
     bloomPass.strength = 0.24;
     bloomPass.threshold = 0.66;
@@ -179,11 +228,33 @@ const TIMELINE = {
     handVelY: 0
 };
 
+const PRINCESS_BLOOM_CAP = 0.36;
+
+function getHeroCameraPose(isPortrait) {
+    if (isPrincess) {
+        return {
+            radius: isPortrait ? 63.0 : 49.5,
+            y: 1.65,
+            targetY: -1.75
+        };
+    }
+    return {
+        radius: isPortrait ? 61.0 : 47.5,
+        y: 2.0,
+        targetY: -2.3
+    };
+}
+
 function setInitialIntroCamera() {
     const isPortrait = window.innerWidth < window.innerHeight;
-    const startR = isPortrait ? 38 : 30;
-    camera.position.set(Math.sin(0.42) * startR, -3.0, Math.cos(0.42) * startR);
-    controls.target.set(0, -1.2, 0);
+    const startR = isPrincess ? (isPortrait ? 40 : 32) : (isPortrait ? 38 : 30);
+    const startAzimuth = isPrincess ? 0.30 : 0.42;
+    camera.position.set(
+        Math.sin(startAzimuth) * startR,
+        isPrincess ? -2.2 : -3.0,
+        Math.cos(startAzimuth) * startR
+    );
+    controls.target.set(0, isPrincess ? -0.8 : -1.2, 0);
 }
 setInitialIntroCamera();
 
@@ -470,7 +541,11 @@ function setSceneMode(mode) {
     btnMode.textContent = MODE_LABELS[mode] || MODE_LABELS.TREE;
 }
 
+let ambientFireworksTimer = 0;
+
 function replayFullIntro() {
+    clearTimeout(ambientFireworksTimer);
+    ambientFireworksTimer = 0;
     TIMELINE.assembleTime = 0;
     TIMELINE.grandVolleyFired = false;
     TIMELINE.writingStarted = false;
@@ -506,13 +581,12 @@ if (new URLSearchParams(window.location.search).get('edit') === '1' && btnSettin
     btnSettings.classList.add('dev-unlocked');
 }
 
-// --- Audio Auto-Unlock & Royal Curtain Opening (Default Track: 呆呆破 - 番茄花) ---
+// --- Audio Auto-Unlock & Royal Curtain Opening ---
 function getActiveMusicBtnLabel(playing) {
     if (!playing) return '🔇 音乐：静音';
     if (audio.mode === 'CUSTOM_FILE' && audio.isDefaultSongActive) {
         const title = audio.defaultSongTitle || '配乐';
-        const short = title.includes('番茄花') ? '番茄花' : title;
-        return `🎵 ${short}：播放中`;
+        return `🎵 ${title}：播放中`;
     }
     return '🎵 音乐：开启';
 }
@@ -687,20 +761,31 @@ btnDrawerClose.addEventListener('click', () => {
     btnSettings.classList.remove('active');
 });
 
+if (isPrincess && sliderBloom) {
+    sliderBloom.value = String(bloomPass.strength);
+}
+
 document.querySelectorAll('.theme-pill').forEach(btn => {
     btn.addEventListener('click', () => {
         document.querySelectorAll('.theme-pill').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const theme = tree.applyTheme(btn.dataset.theme);
-        bloomPass.strength = theme.bloom;
-        sliderBloom.value = theme.bloom;
+        const nextBloom = isPrincess ? Math.min(theme.bloom, PRINCESS_BLOOM_CAP) : theme.bloom;
+        bloomPass.strength = nextBloom;
+        sliderBloom.value = nextBloom;
     });
 });
 
 sliderBloom.addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
-    bloomPass.strength = v;
-    tree.setGlowBoost(0.88 + v * 0.32);
+    if (isPrincess) {
+        const clamped = Math.min(v, PRINCESS_BLOOM_CAP);
+        bloomPass.strength = clamped;
+        tree.setGlowBoost(Math.min(0.80, 0.38 + clamped * 0.40));
+    } else {
+        bloomPass.strength = v;
+        tree.setGlowBoost(0.88 + v * 0.32);
+    }
 });
 
 sliderSnow.addEventListener('input', (e) => {
@@ -860,48 +945,86 @@ if (window.visualViewport) {
 }
 
 // --- One-Take Cinematic Camera Trajectory ---
+function smootherstep(p) {
+    return p * p * p * (p * (p * 6 - 15) + 10);
+}
+
 function updateCinematicCamera(t, dt) {
     if (!TIMELINE.cameraChoreoActive || TIMELINE.userInteractingCamera) return;
 
     const isPortrait = window.innerWidth < window.innerHeight;
-    const heroDist = isPortrait ? 61.0 : 47.5;
-    const closeDist = isPortrait ? 38 : 30.0;
+    let desiredRadius, desiredY, desiredAzimuth, targetLookY, smooth;
 
-    let desiredRadius, desiredY, desiredAzimuth, targetLookY;
+    if (isPrincess) {
+        const hero = getHeroCameraPose(isPortrait);
+        const closeDist = isPortrait ? 40.0 : 32.0;
 
-    if (t < 2.6) {
-        // Act 1: Intimate low-angle close-up watching pioneer comet stars wake up
-        const p = t / 2.6;
-        const ease = p * p * (3 - 2 * p);
-        desiredRadius = THREE.MathUtils.lerp(closeDist, closeDist + 4, ease);
-        desiredY = THREE.MathUtils.lerp(-2.5, 0.2, ease);
-        desiredAzimuth = THREE.MathUtils.lerp(0.42, 0.24, ease);
-        targetLookY = THREE.MathUtils.lerp(-1.2, -0.6, ease);
-    } else if (t < 9.8) {
-        // Act 2: Sweeping helical pull-back & ascent as 24,000 particles & 3D baubles build the tree
-        const p = (t - 2.6) / 7.2;
-        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        desiredRadius = THREE.MathUtils.lerp(closeDist + 4, heroDist - 1.5, ease);
-        desiredY = THREE.MathUtils.lerp(0.2, 2.25, ease);
-        desiredAzimuth = THREE.MathUtils.lerp(0.24, 0.0, ease);
-        targetLookY = THREE.MathUtils.lerp(-0.6, -1.95, ease);
-    } else if (t < 15.0) {
-        // Act 3: Golden-Ratio Winter Snowfield Framing — Full Tree against Aurora Sky + Snowfield Gifts & Pets!
-        const p = Math.min(1, (t - 9.8) / 4.5);
-        const ease = 1 - Math.pow(1 - p, 2.5);
-        desiredRadius = THREE.MathUtils.lerp(heroDist - 1.5, heroDist, ease);
-        desiredY = THREE.MathUtils.lerp(2.25, 2.0, ease);
-        desiredAzimuth = 0.0;
-        targetLookY = THREE.MathUtils.lerp(-1.95, -2.3, ease);
+        if (t < 3.0) {
+            // Act 1: Calm, unhurried low-angle close-up as pioneer comet stars awaken
+            const ease = smootherstep(t / 3.0);
+            desiredRadius = THREE.MathUtils.lerp(closeDist, closeDist + 3.2, ease);
+            desiredY = THREE.MathUtils.lerp(-2.2, -0.2, ease);
+            desiredAzimuth = THREE.MathUtils.lerp(0.30, 0.18, ease);
+            targetLookY = THREE.MathUtils.lerp(-0.8, -0.5, ease);
+        } else if (t < 10.4) {
+            // Act 2: Serene helical pull-back & gentle ascent synchronized with opening fireworks (t=0..9.5s)
+            const ease = smootherstep((t - 3.0) / 7.4);
+            desiredRadius = THREE.MathUtils.lerp(closeDist + 3.2, hero.radius - 1.2, ease);
+            desiredY = THREE.MathUtils.lerp(-0.2, hero.y + 0.25, ease);
+            desiredAzimuth = THREE.MathUtils.lerp(0.18, 0.0, ease);
+            targetLookY = THREE.MathUtils.lerp(-0.5, hero.targetY + 0.3, ease);
+        } else if (t < 16.0) {
+            // Act 3: Zero-jerk royal settle holding wide & steady through the Disney finale crescendo
+            const p = Math.min(1, (t - 10.4) / 5.2);
+            const ease = 1 - Math.pow(1 - p, 3);
+            desiredRadius = THREE.MathUtils.lerp(hero.radius - 1.2, hero.radius, ease);
+            desiredY = THREE.MathUtils.lerp(hero.y + 0.25, hero.y, ease);
+            desiredAzimuth = 0.0;
+            targetLookY = THREE.MathUtils.lerp(hero.targetY + 0.3, hero.targetY, ease);
+        } else {
+            TIMELINE.cameraChoreoActive = false;
+            return;
+        }
+        // Frame-rate-independent cinema gimbal damping
+        smooth = 1 - Math.exp(-2.1 * dt);
     } else {
-        TIMELINE.cameraChoreoActive = false;
-        return;
+        const heroDist = isPortrait ? 61.0 : 47.5;
+        const closeDist = isPortrait ? 38 : 30.0;
+
+        if (t < 2.6) {
+            // Act 1: Intimate low-angle close-up watching pioneer comet stars wake up
+            const p = t / 2.6;
+            const ease = p * p * (3 - 2 * p);
+            desiredRadius = THREE.MathUtils.lerp(closeDist, closeDist + 4, ease);
+            desiredY = THREE.MathUtils.lerp(-2.5, 0.2, ease);
+            desiredAzimuth = THREE.MathUtils.lerp(0.42, 0.24, ease);
+            targetLookY = THREE.MathUtils.lerp(-1.2, -0.6, ease);
+        } else if (t < 9.8) {
+            // Act 2: Sweeping helical pull-back & ascent as 24,000 particles & 3D baubles build the tree
+            const p = (t - 2.6) / 7.2;
+            const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+            desiredRadius = THREE.MathUtils.lerp(closeDist + 4, heroDist - 1.5, ease);
+            desiredY = THREE.MathUtils.lerp(0.2, 2.25, ease);
+            desiredAzimuth = THREE.MathUtils.lerp(0.24, 0.0, ease);
+            targetLookY = THREE.MathUtils.lerp(-0.6, -1.95, ease);
+        } else if (t < 15.0) {
+            // Act 3: Golden-Ratio Winter Snowfield Framing — Full Tree against Aurora Sky + Snowfield Gifts & Pets!
+            const p = Math.min(1, (t - 9.8) / 4.5);
+            const ease = 1 - Math.pow(1 - p, 2.5);
+            desiredRadius = THREE.MathUtils.lerp(heroDist - 1.5, heroDist, ease);
+            desiredY = THREE.MathUtils.lerp(2.25, 2.0, ease);
+            desiredAzimuth = 0.0;
+            targetLookY = THREE.MathUtils.lerp(-1.95, -2.3, ease);
+        } else {
+            TIMELINE.cameraChoreoActive = false;
+            return;
+        }
+        smooth = Math.min(1, dt * 3.2);
     }
 
     const desiredX = Math.sin(desiredAzimuth) * desiredRadius;
     const desiredZ = Math.cos(desiredAzimuth) * desiredRadius;
 
-    const smooth = Math.min(1, dt * 3.2);
     camera.position.x = THREE.MathUtils.lerp(camera.position.x, desiredX, smooth);
     camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredY, smooth);
     camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredZ, smooth);
@@ -936,8 +1059,14 @@ window.__PINK_XMAS__ = {
         TIMELINE.assembleTime = t;
         TIMELINE.cameraChoreoActive = false;
         const isPortrait = window.innerWidth < window.innerHeight;
-        camera.position.set(0, 6.2, isPortrait ? 66 : 51.5);
-        controls.target.set(0, -3.75, 0);
+        if (isPrincess) {
+            const hero = getHeroCameraPose(isPortrait);
+            camera.position.set(0, hero.y, hero.radius);
+            controls.target.set(0, hero.targetY, 0);
+        } else {
+            camera.position.set(0, 6.2, isPortrait ? 66 : 51.5);
+            controls.target.set(0, -3.75, 0);
+        }
         controls.update();
         if (fireworks.style === 'disney' && !fireworks.openingStarted && t < 9.5) {
             fireworks.startOpeningShow();
@@ -1012,7 +1141,7 @@ function animate() {
         const ambientDelay = fireworks.style === 'disney'
             ? fireworks.showDuration * 1000 + 1200
             : 2600;
-        setTimeout(() => {
+        ambientFireworksTimer = setTimeout(() => {
             if (TIMELINE.grandVolleyFired) {
                 fireworks.ambientEnabled = true;
             }
@@ -1047,11 +1176,18 @@ function animate() {
         tree.rootGroup.rotation.x = THREE.MathUtils.lerp(tree.rootGroup.rotation.x, 0, dt * 2.5);
         if (tree.mode === 'HEART') {
             const curMod = ((tree.rootGroup.rotation.y + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-            const swayTarget = Math.sin(elapsed * 0.85) * 0.24;
-            tree.rootGroup.rotation.y += (swayTarget - curMod) * Math.min(1, dt * 2.8);
+            const swayAmp = isPrincess ? 0.18 : 0.24;
+            const swayFreq = isPrincess ? 0.65 : 0.85;
+            const swayTarget = Math.sin(elapsed * swayFreq) * swayAmp;
+            tree.rootGroup.rotation.y += (swayTarget - curMod) * Math.min(1, dt * (isPrincess ? 2.2 : 2.8));
         } else if (TIMELINE.autoRotate && !TIMELINE.userInteractingCamera && t > 2.2 && Math.abs(TIMELINE.handVelY) < 0.05) {
-            tree.rootGroup.rotation.y += 0.20 * dt;
+            tree.rootGroup.rotation.y += (isPrincess ? 0.13 : 0.20) * dt;
         }
+    }
+
+    if (pointLakeBounce) {
+        const energy = audioEnergy && Number.isFinite(audioEnergy.overall) ? audioEnergy.overall : 0;
+        pointLakeBounce.intensity = 28 * (0.94 + energy * 0.12);
     }
 
     nightSky.update(dt, elapsed, t);

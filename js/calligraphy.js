@@ -8,12 +8,50 @@
 // ============================================================================
 
 import * as THREE from 'three';
+import { SITE } from 'site-config';
 
 const TEX_W = 2048;
 const TEX_H = 640;
 
+function lerpRgb(a, b, t) {
+    const k = Math.max(0, Math.min(1, t));
+    const r = Math.round(a[0] + (b[0] - a[0]) * k);
+    const g = Math.round(a[1] + (b[1] - a[1]) * k);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+    return `rgb(${r}, ${g}, ${bl})`;
+}
+
+function lerpRgba(a, b, t, alpha) {
+    const k = Math.max(0, Math.min(1, t));
+    const r = Math.round(a[0] + (b[0] - a[0]) * k);
+    const g = Math.round(a[1] + (b[1] - a[1]) * k);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+    return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+}
+
+function drawFourPointStar(ctx, x, y, outerR, innerR, color, alpha) {
+    if (alpha <= 0.01 || outerR <= 0.2) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -outerR);
+    ctx.lineTo(innerR, -innerR);
+    ctx.lineTo(outerR, 0);
+    ctx.lineTo(innerR, innerR);
+    ctx.lineTo(0, outerR);
+    ctx.lineTo(-innerR, innerR);
+    ctx.lineTo(-outerR, 0);
+    ctx.lineTo(-innerR, -innerR);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
 export class CalligraphyAndWandOverlay {
     constructor(wandCanvas, scene, camera, audioEngine = null) {
+        this.isPrincess = SITE.id === 'princess';
         this.canvas = wandCanvas;
         this.ctx = wandCanvas.getContext('2d');
         this.scene = scene;
@@ -57,8 +95,9 @@ export class CalligraphyAndWandOverlay {
 
         this.meshMat = new THREE.MeshBasicMaterial({
             map: this.texture,
+            color: this.isPrincess ? new THREE.Color(1.12, 1.05, 0.90) : new THREE.Color(0xffffff),
             transparent: true,
-            opacity: 0.96,
+            opacity: this.isPrincess ? 0.99 : 0.96,
             depthWrite: false,
             depthTest: false,
             side: THREE.DoubleSide,
@@ -74,6 +113,8 @@ export class CalligraphyAndWandOverlay {
         this.text = 'Merry Christmas';
         this.strokePoints = [];
         this.flourishPoints = [];
+        this.glintAnchors = [];
+        this._baseY = -7.85;
 
         this.isWriting = false;
         this.isCompleted = false;
@@ -105,7 +146,14 @@ export class CalligraphyAndWandOverlay {
         const isPortrait = this.width < this.height;
         const s = isPortrait ? 1.22 : 1.38;
         this.skyMesh.scale.set(s, s, s);
-        this.skyMesh.position.y = isPortrait ? -8.15 : -7.85;
+        if (this.isPrincess) {
+            // Keep cleanly below the front gifts (lakeY = -12.25) and above #bottom-dock
+            // (including wrapped 2-row dock on <= 1120px landscape and portrait safe-area inset)
+            this._baseY = isPortrait ? -11.0 : (this.width <= 1120 ? -9.20 : -9.45);
+        } else {
+            this._baseY = isPortrait ? -8.15 : -7.85;
+        }
+        this.skyMesh.position.y = this._baseY;
     }
 
     get totalCount() {
@@ -137,7 +185,9 @@ export class CalligraphyAndWandOverlay {
         let fontSize = hasCJK ? 118 : 134;
         const makeFont = (sz) => hasCJK
             ? `italic 600 ${sz}px "STKaiti", "KaiTi", "Segoe Script", "Georgia", cursive`
-            : `italic 600 ${sz}px "Segoe Script", "Brush Script MT", "Snell Roundhand", "Lucida Handwriting", "Gabriola", "Georgia", cursive`;
+            : (this.isPrincess
+                ? `italic 600 ${sz}px "Snell Roundhand", "Segoe Script", "Brush Script MT", "Lucida Handwriting", "Gabriola", "Georgia", cursive`
+                : `italic 600 ${sz}px "Segoe Script", "Brush Script MT", "Snell Roundhand", "Lucida Handwriting", "Gabriola", "Georgia", cursive`);
 
         sctx.font = makeFont(fontSize);
         let measured = sctx.measureText(this.text).width;
@@ -153,13 +203,23 @@ export class CalligraphyAndWandOverlay {
 
         const scaleX = TEX_W / sw;
         const scaleY = TEX_H / sh;
-        const stepPx = 4;
+        const stepPx = this.isPrincess ? 3 : 4;
+        this.glintAnchors = [];
 
         // 0. Delicate One-Stroke Golden Princess Tiara / Crown (♛) centered above the greeting!
         const crownCx = TEX_W * 0.5;
-        const crownBaseY = 128;
-        const crownW = 68;
-        const crownPoly = [
+        const crownBaseY = this.isPrincess ? 198 : 128;
+        const crownW = this.isPrincess ? 76 : 68;
+        const crownPoly = this.isPrincess ? [
+            [crownCx - crownW, crownBaseY],
+            [crownCx - crownW * 1.14, crownBaseY - 40],
+            [crownCx - crownW * 0.52, crownBaseY - 14],
+            [crownCx, crownBaseY - 64],
+            [crownCx + crownW * 0.52, crownBaseY - 14],
+            [crownCx + crownW * 1.14, crownBaseY - 40],
+            [crownCx + crownW, crownBaseY],
+            [crownCx - crownW, crownBaseY]
+        ] : [
             [crownCx - crownW, crownBaseY],
             [crownCx - crownW * 1.12, crownBaseY - 42],
             [crownCx - crownW * 0.48, crownBaseY - 16],
@@ -179,18 +239,32 @@ export class CalligraphyAndWandOverlay {
                 this.flourishPoints.push({
                     x: x0 + (x1 - x0) * t,
                     y: y0 + (y1 - y0) * t + arcOffset,
-                    r: 2.6,
+                    r: this.isPrincess ? 2.8 : 2.6,
                     jump: seg === 0 && s === 0
                 });
             }
         }
-        // Three dainty pearl tips on the tiara peaks
-        for (const [px, py] of [
-            [crownCx - crownW * 1.14, crownBaseY - 48],
-            [crownCx, crownBaseY - 70],
-            [crownCx + crownW * 1.14, crownBaseY - 48]
-        ]) {
-            this.flourishPoints.push({ x: px, y: py, r: 4.4, jump: true });
+        // Dainty pearl / diamond tips on the tiara peaks
+        const crownPearls = this.isPrincess ? [
+            [crownCx - crownW * 1.16, crownBaseY - 47, 4.6],
+            [crownCx - crownW * 0.52, crownBaseY - 22, 3.0],
+            [crownCx, crownBaseY - 73, 5.4],
+            [crownCx + crownW * 0.52, crownBaseY - 22, 3.0],
+            [crownCx + crownW * 1.16, crownBaseY - 47, 4.6]
+        ] : [
+            [crownCx - crownW * 1.14, crownBaseY - 48, 4.4],
+            [crownCx, crownBaseY - 70, 4.4],
+            [crownCx + crownW * 1.14, crownBaseY - 48, 4.4]
+        ];
+        for (const [px, py, pr] of crownPearls) {
+            this.flourishPoints.push({ x: px, y: py, r: pr, jump: true });
+        }
+        if (this.isPrincess) {
+            this.glintAnchors.push(
+                { x: crownCx, y: crownBaseY - 73, phase: 0.2, speed: 2.3, size: 22 },
+                { x: crownCx - crownW * 1.16, y: crownBaseY - 47, phase: 2.1, speed: 2.6, size: 15 },
+                { x: crownCx + crownW * 1.16, y: crownBaseY - 47, phase: 4.0, speed: 2.5, size: 15 }
+            );
         }
 
         let cursorX = startX;
@@ -265,7 +339,7 @@ export class CalligraphyAndWandOverlay {
                 this.strokePoints.push({
                     x: picked.x * scaleX,
                     y: picked.y * scaleY,
-                    r: stepPx * 0.86 * scaleX,
+                    r: stepPx * (this.isPrincess ? 1.14 : 0.86) * scaleX,
                     jump: isJump
                 });
             }
@@ -274,9 +348,9 @@ export class CalligraphyAndWandOverlay {
         }
 
         // Romantic Champagne-Gold & Sakura Swash Underline + Heart ♡
-        const swashHalfW = Math.min(measured * scaleX * 0.44, TEX_W * 0.36);
+        const swashHalfW = Math.min(measured * scaleX * (this.isPrincess ? 0.46 : 0.44), TEX_W * 0.38);
         const cx = TEX_W * 0.5;
-        const sy = baselineY * scaleY + fontSize * scaleY * 0.38;
+        const sy = baselineY * scaleY + fontSize * scaleY * (this.isPrincess ? 0.31 : 0.38);
 
         const leftSteps = 75;
         for (let i = 0; i <= leftSteps; i++) {
@@ -287,7 +361,7 @@ export class CalligraphyAndWandOverlay {
         }
 
         const heartSteps = 64;
-        const hScale = 1.45;
+        const hScale = this.isPrincess ? 1.38 : 1.45;
         for (let i = 0; i <= heartSteps; i++) {
             const a = (i / heartSteps) * Math.PI * 2;
             const hx = 16 * Math.pow(Math.sin(a), 3) * hScale;
@@ -301,6 +375,35 @@ export class CalligraphyAndWandOverlay {
             const x = cx + swashHalfW * t;
             const y = sy + Math.sin(t * Math.PI) * 12 - Math.pow(t, 2) * 9;
             this.flourishPoints.push({ x, y, r: 1.9 + Math.sin(t * Math.PI) * 2.2, jump: i === 0 });
+        }
+
+        if (this.isPrincess) {
+            // Tiny flanking diamond stardust dots at the ends of the swash
+            this.flourishPoints.push(
+                { x: cx - swashHalfW - 22, y: sy - 11, r: 2.8, jump: true },
+                { x: cx + swashHalfW + 22, y: sy - 11, r: 2.8, jump: true }
+            );
+            // Sample deterministic diamond-star glint anchors along the letters and swash
+            const count = this.strokePoints.length;
+            const desired = Math.min(12, Math.max(6, Math.floor(count / 240)));
+            for (let g = 0; g < desired; g++) {
+                const idx = Math.floor(((g + 0.5) / desired) * count);
+                const pt = this.strokePoints[idx];
+                if (pt) {
+                    this.glintAnchors.push({
+                        x: pt.x,
+                        y: pt.y,
+                        phase: g * 1.37 + 0.6,
+                        speed: 1.9 + (g % 4) * 0.35,
+                        size: 13 + (g % 3) * 4
+                    });
+                }
+            }
+            this.glintAnchors.push(
+                { x: cx - swashHalfW - 22, y: sy - 11, phase: 1.1, speed: 2.2, size: 12 },
+                { x: cx + swashHalfW + 22, y: sy - 11, phase: 3.4, speed: 2.2, size: 12 },
+                { x: cx, y: sy - 4, phase: 2.7, speed: 2.0, size: 16 }
+            );
         }
     }
 
@@ -347,41 +450,105 @@ export class CalligraphyAndWandOverlay {
 
             // Rich non-bleaching 24K Champagne-Gold & Rose-Blush metallic calligraphy ink!
             const u = pt.x / TEX_W;
-            const glowColor = isFlourish
-                ? 'rgba(251, 191, 36, 0.82)'
-                : (u < 0.35 ? 'rgba(255, 183, 77, 0.85)' : (u < 0.68 ? 'rgba(255, 110, 180, 0.85)' : 'rgba(251, 191, 36, 0.85)'));
-            const strokeTint = isFlourish ? '#ffd166' : (u < 0.5 ? '#ffe399' : '#ffc2db');
+            if (this.isPrincess) {
+                // Smooth 24K liquid-gold -> warm champagne -> subtle whisper rose-gold (no harsh mid-word seam or hot magenta)
+                const wave = 0.5 + 0.5 * Math.sin(u * Math.PI * 3.0 - 0.5);
+                const centerWarmth = Math.exp(-Math.pow((u - 0.5) / 0.24, 2));
+                const cGoldDeep = [242, 186, 68];
+                const cChampagne = [255, 228, 152];
+                const cRoseWhisper = [255, 206, 178];
+                const baseGold = [
+                    cGoldDeep[0] + (cChampagne[0] - cGoldDeep[0]) * wave,
+                    cGoldDeep[1] + (cChampagne[1] - cGoldDeep[1]) * wave,
+                    cGoldDeep[2] + (cChampagne[2] - cGoldDeep[2]) * wave
+                ];
+                const strokeTint = isFlourish
+                    ? lerpRgb([245, 194, 78], [255, 232, 158], wave)
+                    : lerpRgb(baseGold, cRoseWhisper, centerWarmth * 0.28);
+                const glowColor = isFlourish
+                    ? 'rgba(248, 192, 66, 0.86)'
+                    : lerpRgba([244, 178, 52], [255, 208, 138], wave * 0.65 + centerWarmth * 0.2, 0.88);
 
-            ictx.shadowBlur = isFlourish ? 10 : 14;
-            ictx.shadowColor = glowColor;
-            ictx.fillStyle = strokeTint;
-            ictx.strokeStyle = strokeTint;
+                // Pass 1: Engraved dark-bronze grounding shadow for crisp contrast against the bright snowfield
+                ictx.shadowBlur = 5;
+                ictx.shadowColor = 'rgba(66, 30, 12, 0.48)';
+                ictx.fillStyle = 'rgba(92, 44, 16, 0.34)';
+                ictx.strokeStyle = 'rgba(92, 44, 16, 0.34)';
+                if (prev && !pt.jump) {
+                    ictx.lineWidth = pt.r * 2.15;
+                    ictx.beginPath();
+                    ictx.moveTo(prev.x, prev.y + 2.4);
+                    ictx.lineTo(pt.x, pt.y + 2.4);
+                    ictx.stroke();
+                } else {
+                    ictx.beginPath();
+                    ictx.arc(pt.x, pt.y + 2.4, pt.r * 1.08, 0, Math.PI * 2);
+                    ictx.fill();
+                }
 
-            if (prev && !pt.jump) {
-                ictx.lineWidth = pt.r * 1.88;
+                // Pass 2: Luminous 24K gold body & warm amber aura
+                ictx.shadowBlur = isFlourish ? 14 : 18;
+                ictx.shadowColor = glowColor;
+                ictx.fillStyle = strokeTint;
+                ictx.strokeStyle = strokeTint;
+                if (prev && !pt.jump) {
+                    ictx.lineWidth = pt.r * 1.98;
+                    ictx.beginPath();
+                    ictx.moveTo(prev.x, prev.y);
+                    ictx.lineTo(pt.x, pt.y);
+                    ictx.stroke();
+                } else {
+                    ictx.beginPath();
+                    ictx.arc(pt.x, pt.y, pt.r * 1.02, 0, Math.PI * 2);
+                    ictx.fill();
+                }
+
+                // Pass 3: Offset champagne-ivory specular ridge (catches overhead moonlight without bleaching)
+                ictx.shadowBlur = 4;
+                ictx.shadowColor = 'rgba(255, 222, 130, 0.9)';
+                ictx.fillStyle = (i % 5 === 0) ? '#fffdf0' : '#fff2c6';
                 ictx.beginPath();
-                ictx.moveTo(prev.x, prev.y);
-                ictx.lineTo(pt.x, pt.y);
-                ictx.stroke();
+                ictx.arc(pt.x - 0.9, pt.y - 1.1, pt.r * 0.56, 0, Math.PI * 2);
+                ictx.fill();
             } else {
+                const glowColor = isFlourish
+                    ? 'rgba(251, 191, 36, 0.82)'
+                    : (u < 0.35 ? 'rgba(255, 183, 77, 0.85)' : (u < 0.68 ? 'rgba(255, 110, 180, 0.85)' : 'rgba(251, 191, 36, 0.85)'));
+                const strokeTint = isFlourish ? '#ffd166' : (u < 0.5 ? '#ffe399' : '#ffc2db');
+
+                ictx.shadowBlur = isFlourish ? 10 : 14;
+                ictx.shadowColor = glowColor;
+                ictx.fillStyle = strokeTint;
+                ictx.strokeStyle = strokeTint;
+
+                if (prev && !pt.jump) {
+                    ictx.lineWidth = pt.r * 1.88;
+                    ictx.beginPath();
+                    ictx.moveTo(prev.x, prev.y);
+                    ictx.lineTo(pt.x, pt.y);
+                    ictx.stroke();
+                } else {
+                    ictx.beginPath();
+                    ictx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+                    ictx.fill();
+                }
+
+                // Warm champagne-ivory core + occasional golden stardust fleck (NEVER bleaches to cold white!)
+                ictx.shadowBlur = 3;
+                ictx.shadowColor = '#ffd166';
+                ictx.fillStyle = (i % 7 === 0) ? '#fff7d6' : '#ffe8b3';
                 ictx.beginPath();
-                ictx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+                ictx.arc(pt.x, pt.y, pt.r * 0.54, 0, Math.PI * 2);
                 ictx.fill();
             }
 
-            // Warm champagne-ivory core + occasional golden stardust fleck (NEVER bleaches to cold white!)
-            ictx.shadowBlur = 3;
-            ictx.shadowColor = '#ffd166';
-            ictx.fillStyle = (i % 7 === 0) ? '#fff7d6' : '#ffe8b3';
-            ictx.beginPath();
-            ictx.arc(pt.x, pt.y, pt.r * 0.54, 0, Math.PI * 2);
-            ictx.fill();
-
-            if (emitSparks && i % 4 === 0) {
+            if (emitSparks && i % (this.isPrincess ? 5 : 4) === 0) {
                 if (this.texSparks.length > 160) this.texSparks.shift();
                 const ang = Math.random() * Math.PI * 2;
                 const sp = 25 + Math.random() * 85;
-                const cols = ['#fde047', '#ff6ec7', '#67e8f9', '#fff1f2'];
+                const cols = this.isPrincess
+                    ? ['#ffd166', '#ffe8a3', '#fff8dc', '#ffcad4', '#fbbf24']
+                    : ['#fde047', '#ff6ec7', '#67e8f9', '#fff1f2'];
                 this.texSparks.push({
                     x: pt.x, y: pt.y,
                     vx: Math.cos(ang) * sp,
@@ -423,7 +590,9 @@ export class CalligraphyAndWandOverlay {
     }
 
     spawnWandSpark(x, y, count = 2) {
-        const colors = ['#ff4da6', '#fde047', '#67e8f9', '#c084fc', '#fff5f9'];
+        const colors = this.isPrincess
+            ? ['#ffd166', '#ffe8a3', '#fff7db', '#ffb3d1', '#ffd6e8', '#e9d5ff']
+            : ['#ff4da6', '#fde047', '#67e8f9', '#c084fc', '#fff5f9'];
         for (let i = 0; i < count; i++) {
             if (this.wandSparks.length > 360) this.wandSparks.shift();
             const ang = Math.random() * Math.PI * 2;
@@ -436,7 +605,8 @@ export class CalligraphyAndWandOverlay {
                 size: 1.2 + Math.random() * 2.5,
                 age: 0,
                 life: 0.42 + Math.random() * 0.48,
-                color: colors[Math.floor(Math.random() * colors.length)]
+                color: colors[Math.floor(Math.random() * colors.length)],
+                isStar: this.isPrincess && Math.random() < 0.45
             });
         }
     }
@@ -448,7 +618,7 @@ export class CalligraphyAndWandOverlay {
         this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
         this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
         this.skyMesh.rotation.y = THREE.MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-        this.skyMesh.position.y = (this.width < this.height ? -8.15 : -7.85) + Math.sin(elapsed * 1.5) * 0.06;
+        this.skyMesh.position.y = this._baseY + Math.sin(elapsed * 1.5) * 0.05;
 
         // 2. Advance stroke-by-stroke 3D sky handwriting
         let activePenTip = null;
@@ -482,27 +652,68 @@ export class CalligraphyAndWandOverlay {
 
         if (this.texSparks.length > 0) dirty3D = true;
 
-        if (dirty3D || (this.isCompleted && Math.floor(elapsed * 20) !== Math.floor((elapsed - dt) * 20))) {
+        const idleFps = this.isPrincess ? 30 : 20;
+        if (dirty3D || (this.isCompleted && Math.floor(elapsed * idleFps) !== Math.floor((elapsed - dt) * idleFps))) {
             const tctx = this.texCtx;
             tctx.clearRect(0, 0, TEX_W, TEX_H);
 
             if (this.lastDrawnIdx > 0) {
                 tctx.save();
-                tctx.globalAlpha = this.isCompleted ? (0.86 + 0.08 * Math.sin(elapsed * 2.4)) : 0.92;
+                tctx.globalAlpha = this.isCompleted
+                    ? (this.isPrincess ? (0.93 + 0.06 * Math.sin(elapsed * 2.1)) : (0.86 + 0.08 * Math.sin(elapsed * 2.4)))
+                    : (this.isPrincess ? 0.96 : 0.92);
                 tctx.drawImage(this.inkCanvas, 0, 0);
+
+                // Princess: traveling diagonal champagne-gold foil sheen across completed gilded strokes
+                if (this.isPrincess && this.isCompleted) {
+                    const cycle = (elapsed % 5.4) / 5.4;
+                    if (cycle < 0.42) {
+                        const sweep = cycle / 0.42;
+                        const sx = -TEX_W * 0.22 + sweep * (TEX_W * 1.44);
+                        const bandW = 280;
+                        const grad = tctx.createLinearGradient(sx - bandW, 0, sx + bandW, TEX_H * 0.55);
+                        grad.addColorStop(0.0, 'rgba(255, 250, 224, 0)');
+                        grad.addColorStop(0.38, 'rgba(255, 232, 168, 0.24)');
+                        grad.addColorStop(0.50, 'rgba(255, 254, 240, 0.56)');
+                        grad.addColorStop(0.62, 'rgba(255, 224, 178, 0.20)');
+                        grad.addColorStop(1.0, 'rgba(255, 250, 224, 0)');
+                        tctx.globalCompositeOperation = 'source-atop';
+                        tctx.globalAlpha = 1.0;
+                        tctx.fillStyle = grad;
+                        tctx.fillRect(0, 0, TEX_W, TEX_H);
+                    }
+                }
                 tctx.restore();
             }
 
             if (activePenTip) {
-                const g = tctx.createRadialGradient(activePenTip.x, activePenTip.y, 0, activePenTip.x, activePenTip.y, 44);
-                g.addColorStop(0, 'rgba(255, 255, 255, 1)');
-                g.addColorStop(0.3, 'rgba(253, 230, 138, 0.92)');
-                g.addColorStop(0.65, 'rgba(255, 77, 166, 0.45)');
-                g.addColorStop(1, 'rgba(255, 77, 166, 0)');
+                const rad = this.isPrincess ? 52 : 44;
+                const g = tctx.createRadialGradient(activePenTip.x, activePenTip.y, 0, activePenTip.x, activePenTip.y, rad);
+                g.addColorStop(0, 'rgba(255, 255, 245, 1)');
+                g.addColorStop(0.3, 'rgba(253, 230, 138, 0.94)');
+                g.addColorStop(0.65, this.isPrincess ? 'rgba(245, 184, 65, 0.42)' : 'rgba(255, 77, 166, 0.45)');
+                g.addColorStop(1, this.isPrincess ? 'rgba(245, 184, 65, 0)' : 'rgba(255, 77, 166, 0)');
                 tctx.fillStyle = g;
                 tctx.beginPath();
-                tctx.arc(activePenTip.x, activePenTip.y, 44, 0, Math.PI * 2);
+                tctx.arc(activePenTip.x, activePenTip.y, rad, 0, Math.PI * 2);
                 tctx.fill();
+                if (this.isPrincess) {
+                    drawFourPointStar(tctx, activePenTip.x, activePenTip.y, 34, 4.5, '#fffdf2', 0.92);
+                }
+            }
+
+            // Princess: delicate twinkling 4-point diamond glints pinned to crown, letters & swash
+            if (this.isPrincess && this.isCompleted && this.glintAnchors.length > 0) {
+                for (let i = 0; i < this.glintAnchors.length; i++) {
+                    const gl = this.glintAnchors[i];
+                    const wave = Math.sin(elapsed * gl.speed + gl.phase);
+                    if (wave <= 0.35) continue;
+                    const k = (wave - 0.35) / 0.65;
+                    const sparkle = k * k * k;
+                    const outer = gl.size * (0.45 + 0.75 * sparkle);
+                    drawFourPointStar(tctx, gl.x, gl.y, outer, outer * 0.16, '#fffdf2', 0.85 * sparkle);
+                    drawFourPointStar(tctx, gl.x, gl.y, outer * 0.55, outer * 0.14, '#ffe08a', 0.65 * sparkle);
+                }
             }
 
             for (let i = this.texSparks.length - 1; i >= 0; i--) {
@@ -547,13 +758,18 @@ export class CalligraphyAndWandOverlay {
             s.y += s.vy * dt;
 
             const alpha = Math.pow(1 - s.age / s.life, 1.4);
-            ctx.globalAlpha = alpha;
             ctx.shadowBlur = 8;
             ctx.shadowColor = s.color;
-            ctx.fillStyle = s.color;
-            ctx.beginPath();
-            ctx.arc(s.x, s.y, s.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
-            ctx.fill();
+            if (s.isStar) {
+                const outer = s.size * (1.25 + 1.05 * alpha);
+                drawFourPointStar(ctx, s.x, s.y, outer, outer * 0.24, s.color, alpha);
+            } else {
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = s.color;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
         ctx.restore();
     }

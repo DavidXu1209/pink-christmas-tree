@@ -22,8 +22,8 @@ export class RomanticAudioEngine {
         this.mode = 'SYNTH'; // 'SYNTH' | 'CUSTOM_FILE'
         this.customTrackName = '';
         this.isDefaultSongActive = false;
-        this.defaultSongTitle = '呆呆破 - 番茄花';
-        this.defaultFetchUrl = './assets/bgm-fanqiehua.mp3';
+        this.defaultSongTitle = '铃儿响叮当';
+        this.defaultFetchUrl = './assets/blank-carol.wav';
         this.defaultSongBlobUrl = null;
         this.audioElement = null;
         this.mediaSourceNode = null;
@@ -58,6 +58,17 @@ export class RomanticAudioEngine {
 
         this.energy = { bass: 0, mid: 0, high: 0, overall: 0, beatPulse: 0 };
         this._lastBeatPulse = 0;
+        this._prevFreqData = null;
+        this._bandBins = null;
+        this._bandScratch = { level: 0, flux: 0 };
+        this._burstNoiseBuffer = null;
+        this._lastLaunchSfxTime = -1;
+        this._lastBurstSfxTime = -1;
+        this._fluxMean = 0.04;
+        this._fluxPeak = 0.14;
+        this._beatCooldown = 0;
+        this._lowFloor = 0.05;
+        this._bodyFloor = 0.05;
     }
 
     initContext() {
@@ -75,9 +86,14 @@ export class RomanticAudioEngine {
         compressor.release.value = 0.22;
 
         this.analyser = this.ctx.createAnalyser();
-        this.analyser.fftSize = 256;
-        this.analyser.smoothingTimeConstant = 0.80;
+        this.analyser.fftSize = 1024;
+        this.analyser.smoothingTimeConstant = 0.52;
+        this.analyser.minDecibels = -92;
+        this.analyser.maxDecibels = -18;
         this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+        this._prevFreqData = new Uint8Array(this.analyser.frequencyBinCount);
+        this._bandBins = this._computeBandBins(this.ctx.sampleRate, this.analyser.fftSize);
+        this._burstNoiseBuffer = this._buildBurstNoiseBuffer(1.35);
 
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.volume;
@@ -97,18 +113,55 @@ export class RomanticAudioEngine {
         const reverbWet = this.ctx.createGain();
         reverbWet.gain.value = 0.44;
 
+        // Main mix routing
         this.musicGain.connect(compressor);
         this.musicGain.connect(this.reverbNode);
         this.sfxGain.connect(compressor);
         this.sfxGain.connect(this.reverbNode);
         this.userMediaGain.connect(compressor);
 
+        // Pre-fader, music-only sidechain tap so SFX salvos, hall reverb, and
+        // volume changes never contaminate or flatten the musical pulse.
+        this.musicGain.connect(this.analyser);
+        this.userMediaGain.connect(this.analyser);
+
         this.reverbNode.connect(reverbWet);
         reverbWet.connect(compressor);
 
         compressor.connect(this.masterGain);
-        this.masterGain.connect(this.analyser);
-        this.analyser.connect(this.ctx.destination);
+        this.masterGain.connect(this.ctx.destination);
+    }
+
+    _computeBandBins(sampleRate, fftSize) {
+        const maxBin = (fftSize >> 1) - 1;
+        const hzToBin = (hz) => Math.max(0, Math.min(maxBin, Math.round((hz * fftSize) / sampleRate)));
+        return {
+            low: [hzToBin(40), hzToBin(280)],
+            body: [hzToBin(280), hzToBin(900)],
+            mid: [hzToBin(900), hzToBin(2400)],
+            high: [hzToBin(2400), hzToBin(8000)],
+            air: [hzToBin(8000), hzToBin(16000)]
+        };
+    }
+
+    _buildBurstNoiseBuffer(duration) {
+        const len = Math.floor(this.ctx.sampleRate * duration);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.9);
+        }
+        return buf;
+    }
+
+    _resetEnergyState() {
+        if (this._prevFreqData) this._prevFreqData.fill(0);
+        this._fluxMean = 0.04;
+        this._fluxPeak = 0.14;
+        this._beatCooldown = 0;
+        this._lowFloor = 0.05;
+        this._bodyFloor = 0.05;
+        this._lastBeatPulse = 0;
     }
 
     _buildHallImpulse(duration, decay) {
@@ -141,7 +194,7 @@ export class RomanticAudioEngine {
         }
     }
 
-    // Prime bundled default BGM (呆呆破 - 番茄花) via same-origin Blob URL so BOTH
+    // Prime bundled default BGM (铃儿响叮当) via same-origin Blob URL so BOTH
     // offline double-click (file://) and HTTP servers play cleanly with full FFT reactivity!
     async initDefaultTrack() {
         try {
@@ -153,10 +206,10 @@ export class RomanticAudioEngine {
                 for (let i = 0; i < len; i++) {
                     bytes[i] = binStr.charCodeAt(i);
                 }
-                const blob = new Blob([bytes], { type: bundled.mime || 'audio/mpeg' });
+                const blob = new Blob([bytes], { type: bundled.mime || 'audio/wav' });
                 if (this.defaultSongBlobUrl) URL.revokeObjectURL(this.defaultSongBlobUrl);
                 this.defaultSongBlobUrl = URL.createObjectURL(blob);
-                this.defaultSongTitle = bundled.title || '呆呆破 - 番茄花';
+                this.defaultSongTitle = bundled.title || '铃儿响叮当';
             } else if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
                 const resp = await fetch(this.defaultFetchUrl);
                 const type = (resp.headers.get('content-type') || '').toLowerCase();
@@ -195,6 +248,7 @@ export class RomanticAudioEngine {
         this.mode = 'CUSTOM_FILE';
         this.customTrackName = this.defaultSongTitle;
         this.isDefaultSongActive = true;
+        this._resetEnergyState();
         if (this.audioElement.src !== this.defaultSongBlobUrl) {
             this.audioElement.src = this.defaultSongBlobUrl;
         }
@@ -233,6 +287,7 @@ export class RomanticAudioEngine {
         }
 
         this.mode = 'CUSTOM_FILE';
+        this._resetEnergyState();
         this.audioElement.src = this.objectUrl;
         await this.audioElement.play();
         this.isUnlocked = true;
@@ -247,6 +302,7 @@ export class RomanticAudioEngine {
         this.mode = 'SYNTH';
         this.customTrackName = '';
         this.isDefaultSongActive = false;
+        this._resetEnergyState();
         if (this.isPlaying) {
             this.isPlaying = false;
             this.startMusic();
@@ -317,6 +373,7 @@ export class RomanticAudioEngine {
         if (this.audioElement && !this.audioElement.paused) {
             this.audioElement.pause();
         }
+        this._resetEnergyState();
     }
 
     toggle() {
@@ -587,7 +644,7 @@ export class RomanticAudioEngine {
 
     playStarArrival(index = 0) {
         if (!this.ctx || this.ctx.state !== 'running' || !this.isPlaying) return;
-        // Avoid C-major synth notes clashing over real vocal track (呆呆破 - 番茄花)
+        // Avoid C-major synth notes clashing over the default/custom track
         if (this.mode === 'CUSTOM_FILE') return;
         const now = this.ctx.currentTime;
         const freq = this.chimesScale[index % this.chimesScale.length];
@@ -612,6 +669,8 @@ export class RomanticAudioEngine {
     playFireworkLaunch() {
         if (!this.ctx || this.ctx.state !== 'running' || !this.isPlaying) return;
         const now = this.ctx.currentTime;
+        if (now - this._lastLaunchSfxTime < 0.035) return;
+        this._lastLaunchSfxTime = now;
         const peak = this.mode === 'CUSTOM_FILE' ? 0.014 : 0.036;
         const osc = this.ctx.createOscillator();
         const env = this.ctx.createGain();
@@ -632,16 +691,17 @@ export class RomanticAudioEngine {
     playFireworkBurst(scale = 1.0) {
         if (!this.ctx || this.ctx.state !== 'running' || !this.isPlaying) return;
         const now = this.ctx.currentTime;
-        const dur = 0.65 + scale * 0.35;
-        const len = Math.floor(this.ctx.sampleRate * dur);
-        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) {
-            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.9);
+        if (now - this._lastBurstSfxTime < 0.045) return;
+        this._lastBurstSfxTime = now;
+        const clampedScale = Math.min(1.2, Math.max(0.2, scale));
+        const dur = 0.65 + clampedScale * 0.35;
+        if (!this._burstNoiseBuffer) {
+            this._burstNoiseBuffer = this._buildBurstNoiseBuffer(1.35);
         }
 
         const src = this.ctx.createBufferSource();
-        src.buffer = buf;
+        src.buffer = this._burstNoiseBuffer;
+        src.playbackRate.value = 0.88 + Math.random() * 0.24;
 
         const bp = this.ctx.createBiquadFilter();
         bp.type = 'bandpass';
@@ -649,7 +709,7 @@ export class RomanticAudioEngine {
         bp.frequency.exponentialRampToValueAtTime(160, now + dur);
         bp.Q.value = 0.85;
 
-        const burstGain = (this.mode === 'CUSTOM_FILE' ? 0.052 : 0.15) * Math.min(1.2, scale);
+        const burstGain = (this.mode === 'CUSTOM_FILE' ? 0.052 : 0.15) * clampedScale;
         const env = this.ctx.createGain();
         env.gain.setValueAtTime(burstGain, now);
         env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
@@ -750,31 +810,125 @@ export class RomanticAudioEngine {
         }
     }
 
-    update(dt) {
-        this._lastBeatPulse = Math.max(0, this._lastBeatPulse - dt * 3.8);
+    _sampleBand(range) {
+        const startBin = range[0];
+        const endBin = range[1];
+        const count = Math.max(1, endBin - startBin + 1);
+        let sum = 0;
+        let peak = 0;
+        let fluxSum = 0;
+        let fluxPeak = 0;
+        for (let i = startBin; i <= endBin; i++) {
+            const curr = this.freqData[i] / 255;
+            const prev = this._prevFreqData[i] / 255;
+            sum += curr;
+            if (curr > peak) peak = curr;
+            const diff = curr - prev;
+            if (diff > 0) {
+                fluxSum += diff;
+                if (diff > fluxPeak) fluxPeak = diff;
+            }
+        }
+        const out = this._bandScratch;
+        out.level = (sum / count) * 0.42 + peak * 0.58;
+        out.flux = (fluxSum / count) * 0.35 + fluxPeak * 0.65;
+        return out;
+    }
 
-        if (!this.analyser || !this.isPlaying || !this.ctx || this.ctx.state !== 'running') {
+    _softCap(x, knee, ceiling) {
+        if (x <= 0) return 0;
+        if (x <= knee) return x;
+        const span = Math.max(0.05, ceiling - knee);
+        return knee + span * Math.tanh((x - knee) / span);
+    }
+
+    update(dt) {
+        const safeDt = Math.max(0.001, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
+        this._lastBeatPulse *= Math.exp(-safeDt * 4.2);
+        if (this._lastBeatPulse < 0.001) this._lastBeatPulse = 0;
+        this._beatCooldown = Math.max(0, this._beatCooldown - safeDt);
+
+        const isMediaPaused = (this.mode === 'CUSTOM_FILE' && (!this.audioElement || this.audioElement.paused));
+        if (!this.analyser || !this.isPlaying || isMediaPaused || !this.ctx || this.ctx.state !== 'running' || this.volume <= 0.001) {
             const t = performance.now() * 0.001;
-            const breath = 0.25 + 0.15 * Math.sin(t * 2.1);
-            this.energy.bass = breath;
-            this.energy.mid = breath * 0.8;
-            this.energy.high = 0.2 + 0.1 * Math.cos(t * 3.4);
-            this.energy.overall = breath;
+            const breath = 0.19 + 0.05 * Math.sin(t * 1.8);
+            const idleRate = 1 - Math.exp(-safeDt * 4.0);
+            this.energy.bass += (breath - this.energy.bass) * idleRate;
+            this.energy.mid += (breath * 0.85 - this.energy.mid) * idleRate;
+            this.energy.high += ((0.14 + 0.06 * Math.cos(t * 2.8)) - this.energy.high) * idleRate;
+            this.energy.overall = this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.20;
             this.energy.beatPulse = 0;
             return this.energy;
         }
 
-        this.analyser.getByteFrequencyData(this.freqData);
-        let bSum = 0, mSum = 0, hSum = 0;
-        for (let i = 0; i < 10; i++) bSum += this.freqData[i];
-        for (let i = 10; i < 42; i++) mSum += this.freqData[i];
-        for (let i = 42; i < 96; i++) hSum += this.freqData[i];
+        if (!this._bandBins) {
+            this._bandBins = this._computeBandBins(this.ctx.sampleRate, this.analyser.fftSize);
+        }
 
-        this.energy.bass = (bSum / (10 * 255));
-        this.energy.mid = (mSum / (32 * 255));
-        this.energy.high = (hSum / (54 * 255));
-        this.energy.overall = this.energy.bass * 0.5 + this.energy.mid * 0.35 + this.energy.high * 0.15;
-        this.energy.beatPulse = Math.max(this._lastBeatPulse, Math.max(0, (this.energy.bass - 0.40) * 2.1));
+        this.analyser.getByteFrequencyData(this.freqData);
+
+        let b = this._sampleBand(this._bandBins.low);
+        const lowL = b.level, lowF = b.flux;
+        b = this._sampleBand(this._bandBins.body);
+        const bodyL = b.level, bodyF = b.flux;
+        b = this._sampleBand(this._bandBins.mid);
+        const midL = b.level, midF = b.flux;
+        b = this._sampleBand(this._bandBins.high);
+        const highL = b.level, highF = b.flux;
+        b = this._sampleBand(this._bandBins.air);
+        const airL = b.level, airF = b.flux;
+
+        this._prevFreqData.set(this.freqData);
+
+        // Adaptive half-wave spectral-flux onset detection (works for sparse
+        // music-box bells, built-in synth kicks, and full-range user tracks).
+        const combinedFlux = lowF * 1.15 + bodyF * 1.05 + midF * 0.85 + highF * 0.45;
+        const meanAlpha = 1 - Math.exp(-safeDt / 1.1);
+        this._fluxMean += (combinedFlux - this._fluxMean) * meanAlpha;
+        if (combinedFlux > this._fluxPeak) {
+            this._fluxPeak += (combinedFlux - this._fluxPeak) * (1 - Math.exp(-safeDt * 14));
+        } else {
+            this._fluxPeak += (Math.max(0.08, combinedFlux) - this._fluxPeak) * (1 - Math.exp(-safeDt / 3.2));
+        }
+
+        const excess = Math.max(0, combinedFlux - this._fluxMean * 1.28);
+        const denom = Math.max(0.06, this._fluxPeak - this._fluxMean);
+        const onsetStrength = Math.min(1, excess / denom);
+
+        if (onsetStrength > 0.22 && (this._beatCooldown <= 0 || (onsetStrength > 0.72 && this._beatCooldown < 0.08))) {
+            const hit = Math.min(1, 0.38 + onsetStrength * 0.62);
+            if (hit > this._lastBeatPulse) this._lastBeatPulse = hit;
+            this._beatCooldown = 0.20;
+        }
+
+        // Track slow baseline floors so sustained chord pads do not flatten the beat.
+        const floorAlpha = 1 - Math.exp(-safeDt / 1.8);
+        this._lowFloor = lowL < this._lowFloor ? lowL : this._lowFloor + (lowL - this._lowFloor) * floorAlpha;
+        this._bodyFloor = bodyL < this._bodyFloor ? bodyL : this._bodyFloor + (bodyL - this._bodyFloor) * floorAlpha;
+        const lowLift = Math.min(1, Math.max(0, (lowL - this._lowFloor * 0.65) * 1.45));
+        const bodyLift = Math.min(1, Math.max(0, (bodyL - this._bodyFloor * 0.65) * 1.45));
+
+        // Keep bass smooth and restrained (~0.15-0.25 baseline, soft-capped at 0.55)
+        // with NO beatPulse transient mixed in, so legacy consumers (tree starLight,
+        // starHalo, godRayMat, lake warmPool) breathe gently without strobing at 130 BPM.
+        // Route the sharp [0, 1] onset transient exclusively through energy.beatPulse.
+        const rawBass = 0.15 + lowL * 0.24 + lowLift * 0.18 + bodyLift * 0.16;
+        const targetBass = this._softCap(rawBass, 0.42, 0.55);
+        const targetMid = this._softCap(bodyL * 0.52 + midL * 0.48, 0.58, 0.82);
+        const shimmer = Math.max(highL, airL * 0.92, midL * 0.68);
+        const highFluxBoost = Math.min(1, (highF * 1.2 + midF * 0.55 + airF * 0.75) * 1.2);
+        const targetHigh = this._softCap(shimmer * 0.58 + highFluxBoost * 0.28, 0.50, 0.72);
+        const targetPulse = Math.max(this._lastBeatPulse, Math.min(1, onsetStrength * 0.85));
+
+        const bassAlpha = 1 - Math.exp(-safeDt * (targetBass > this.energy.bass ? 6.8 : 3.2));
+        const midAlpha = 1 - Math.exp(-safeDt * (targetMid > this.energy.mid ? 9.5 : 4.2));
+        const highAlpha = 1 - Math.exp(-safeDt * (targetHigh > this.energy.high ? 10.5 : 4.6));
+
+        this.energy.bass += (targetBass - this.energy.bass) * bassAlpha;
+        this.energy.mid += (targetMid - this.energy.mid) * midAlpha;
+        this.energy.high += (targetHigh - this.energy.high) * highAlpha;
+        this.energy.beatPulse = Math.max(0, Math.min(1, targetPulse));
+        this.energy.overall = Math.max(0, Math.min(1, this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.20));
         return this.energy;
     }
 }
