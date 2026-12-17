@@ -6,7 +6,7 @@
 //     Row 2: 🐕 豆豆眉白屁股柯基 (Pembroke Corgi, bean brows, plump white loaf butt, sky scarf, tongue blep)
 //     Row 3: 🐶 鹿角垂耳奶油小金毛 (Golden Retriever Puppy, floppy ears, mini reindeer antlers, rose bow)
 //   Craft & Engineering:
-//     - 4096x2048 (8 frames x 4 breeds @ 512x512) Two-Pass Cocoa-Ink + Watercolor Gouache Atlas
+//     - 4096x2048 desktop / 2048x1024 mobile (8 frames x 4 breeds) Two-Pass Cocoa-Ink + Watercolor Gouache Atlas
 //     - 8 Hand-Animated Poses per breed:
 //         [0..3] Full-stretch bounding run cycle
 //         [4]    Butt-wiggle pounce crouch
@@ -631,16 +631,28 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
             ], b.coatTop, pass, strokeShape);
         }
 
-        // Plush chest ruff / fluffy bib puffs
+        // Plush chest ruff, scalloped under-belly & shoulder fluff puffs
         const ruffColor = (b.hasWhiteBib || b.breed === 'white_cat') ? '#fffaf6' : b.coatTop;
-        const ruffScale = (b.breed === 'white_cat' || isGolden) ? 1.15 : 0.92;
+        const ruffScale = (b.breed === 'white_cat' || isGolden) ? 1.24 : 1.0;
         drawFluffPuffs(ctx, [
-            [torsoRx * 0.72, -4, 18 * ruffScale, 16 * ruffScale, 0.25],
-            [torsoRx * 0.78, 14, 20 * ruffScale, 17 * ruffScale, 0.15],
-            [torsoRx * 0.62, 28, 18 * ruffScale, 15 * ruffScale, -0.1]
+            [torsoRx * 0.72, -6, 19 * ruffScale, 17 * ruffScale, 0.25],
+            [torsoRx * 0.80, 14, 22 * ruffScale, 18 * ruffScale, 0.15],
+            [torsoRx * 0.62, 30, 19 * ruffScale, 16 * ruffScale, -0.1]
         ], ruffColor, pass, strokeShape);
 
-        // 4. Near-side legs (BR, FR)
+        // Soft scalloped under-belly & shoulder tufts so silhouette reads noticeably fluffy at distance
+        const bellyFluffCol = b.hasWhiteBib ? '#fffaf4' : b.coatBot;
+        drawFluffPuffs(ctx, [
+            [-torsoRx * 0.34, torsoRy - 4, 20, 12, 0.08],
+            [torsoRx * 0.02, torsoRy - 2, 22, 13, 0.0],
+            [torsoRx * 0.34, torsoRy - 5, 19, 12, -0.1]
+        ], bellyFluffCol, pass, strokeShape);
+        drawFluffPuffs(ctx, [
+            [-torsoRx * 0.26, -torsoRy + 6, 18, 11, -0.18],
+            [torsoRx * 0.14, -torsoRy + 5, 17, 11, 0.12]
+        ], b.coatTop, pass, strokeShape);
+
+        // 4. Near-side legs (BR, FR) + fluffy mitten-cuff tufts for plush breeds
         for (let li = 0; li < 2; li++) {
             const [lx, ly, lrot] = li === 0 ? p.br : p.fr;
             drawRoundedBean(ctx, lx, ly, legW, legLen, lrot);
@@ -652,6 +664,14 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
                     drawPawPads(ctx, lx + Math.sin(-lrot) * (legLen * 0.55), ly + Math.cos(lrot) * (legLen * 0.55), 0.72, lrot);
                 }
             } else strokeShape();
+            if (b.breed === 'white_cat' || isGolden) {
+                const cuffCol = b.breed === 'white_cat' ? '#fffaf7' : '#fef3c7';
+                drawEllipse(ctx, lx, ly - legLen * 0.22, legW * 0.96, 8.5, lrot);
+                if (pass === 'FILL') {
+                    ctx.fillStyle = cuffCol;
+                    ctx.fill();
+                } else strokeShape();
+            }
         }
 
         // 5. Head + Ears
@@ -718,12 +738,12 @@ function paintBreedFrame(ctx, breedIdx, frameIdx) {
         // Cute fluffy crown tuft (ahoge) & twin cheek fur tufts on both sides
         const cheekTuftCol = (b.hasWhiteBib && !isGolden) ? '#fffaf5' : b.coatTop;
         for (const [tx, ty, tw, th, tr, col] of [
-            [-4, -headRy + 4, 18, 20, -0.18, b.coatTop],
-            [6, -headRy + 5, 14, 15, 0.22, b.coatTop],
-            [-headRx + 4, 8, 22, 20, -1.62, b.coatTop],
-            [-headRx + 8, 22, 18, 17, -1.92, cheekTuftCol],
-            [headRx - 4, 14, 18, 17, 1.48, cheekTuftCol],
-            [headRx - 8, 26, 16, 15, 1.82, cheekTuftCol]
+            [-5, -headRy + 4, 21, 24, -0.20, b.coatTop],
+            [7, -headRy + 5, 16, 18, 0.24, b.coatTop],
+            [-headRx + 4, 6, 25, 23, -1.62, b.coatTop],
+            [-headRx + 8, 22, 21, 20, -1.94, cheekTuftCol],
+            [headRx - 4, 13, 21, 20, 1.48, cheekTuftCol],
+            [headRx - 8, 27, 18, 17, 1.84, cheekTuftCol]
         ]) {
             drawFurTuft(ctx, tx, ty, tw, th, tr);
             if (pass === 'FILL') {
@@ -1181,6 +1201,9 @@ function shouldUseCompactAtlas() {
         if (window.innerWidth < 800) return true;
         if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
     }
+    if (typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent)) {
+        return true;
+    }
     if (typeof document !== 'undefined') {
         try {
             const probe = document.createElement('canvas');
@@ -1378,6 +1401,7 @@ export class FrolickingPetsPack {
         this.scene.add(this.group);
 
         this.pets = [];
+        this.petBillboards = [];
         this.hoveredPetIndex = -1;
         this.raycaster = new THREE.Raycaster();
         this.pointerNDC = new THREE.Vector2();
@@ -1431,8 +1455,9 @@ export class FrolickingPetsPack {
     }
 
     _showSpeechBubble(pet, customText = null) {
-        const lines = customText ? [customText] : pet.spec.lines;
-        const text = lines[pet.lineCursor % lines.length];
+        const rawLines = customText ? [customText] : pet.spec.lines;
+        const lines = (Array.isArray(rawLines) && rawLines.length > 0) ? rawLines : ['圣诞快乐~ ♡'];
+        const text = String(lines[pet.lineCursor % lines.length]);
         pet.lineCursor++;
 
         const c = this.bubbleCanvas;
@@ -1535,27 +1560,28 @@ export class FrolickingPetsPack {
     }
 
     _buildFourStorybookPets() {
-        const petDialogue = SITE.petLines || [];
+        const petDialogue = (SITE && Array.isArray(SITE.petLines)) ? SITE.petLines : [];
+        const pickLines = (idx, fallback) => (Array.isArray(petDialogue[idx]) && petDialogue[idx].length > 0) ? petDialogue[idx] : fallback;
         const specs = [
             {
                 index: 0, row: 0, isCat: true, name: '奶白布偶小奶猫',
-                size: 2.58, startAngle: 0.65, baseSpeed: 0.62, laneR: 8.05, wobble: 0.58,
-                lines: petDialogue[0] || ['圣诞快乐喵~ ♡', '今天也要开心呀喵！', '接住好运毛线球喵~']
+                size: 2.58, startAngle: 0.65, baseSpeed: 0.62, laneR: 8.20, wobble: 0.54,
+                lines: pickLines(0, ['圣诞快乐喵~ ♡', '今天也要开心呀喵！', '接住好运毛线球喵~'])
             },
             {
                 index: 1, row: 3, isCat: false, name: '鹿角垂耳小金毛',
                 size: 2.74, startAngle: 0.18, baseSpeed: 0.60, laneR: 8.62, wobble: 0.52,
-                lines: petDialogue[1] || ['冬日安暖汪！', '愿你一路顺遂汪~', '星途生花汪~']
+                lines: pickLines(1, ['冬日安暖汪！', '愿你一路顺遂汪~', '星途生花汪~'])
             },
             {
                 index: 2, row: 1, isCat: true, name: '金铃铛小橘猫',
-                size: 2.60, startAngle: 2.05, baseSpeed: 0.64, laneR: 7.90, wobble: 0.62,
-                lines: petDialogue[2] || ['平平安安喵！', '小烦恼都溜走喵~', '好运连连喵！']
+                size: 2.60, startAngle: 2.05, baseSpeed: 0.64, laneR: 8.12, wobble: 0.56,
+                lines: pickLines(2, ['平平安安喵！', '小烦恼都溜走喵~', '好运连连喵！'])
             },
             {
                 index: 3, row: 2, isCat: false, name: '豆豆眉短腿柯基',
                 size: 2.68, startAngle: 2.52, baseSpeed: 0.64, laneR: 8.52, wobble: 0.55,
-                lines: petDialogue[3] || ['圣诞喜悦汪！', '软绵绵的好运汪~', '摇摇白屁股送祝福汪~']
+                lines: pickLines(3, ['圣诞喜悦汪！', '软绵绵的好运汪~', '摇摇白屁股送祝福汪~'])
             }
         ];
 
@@ -1595,6 +1621,7 @@ export class FrolickingPetsPack {
             billboard.userData.petIndex = sp.index;
             billboard.renderOrder = 5;
             root.add(billboard);
+            this.petBillboards.push(billboard);
 
             this.group.add(root);
 
@@ -1719,18 +1746,27 @@ export class FrolickingPetsPack {
     }
 
     handlePointerMove(clientX, clientY, camera) {
+        const wasHovered = this.hoveredPetIndex !== -1;
+        if (!this.group.visible) {
+            if (wasHovered) {
+                this.hoveredPetIndex = -1;
+                document.body.style.cursor = '';
+            }
+            return false;
+        }
         this.pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
         this.pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
         this.raycaster.setFromCamera(this.pointerNDC, camera);
-        const hits = this.raycaster.intersectObjects(this.group.children, true);
-        for (const h of hits) {
-            if (h.object.userData && h.object.userData.petIndex !== undefined) {
-                this.hoveredPetIndex = h.object.userData.petIndex;
-                document.body.style.cursor = 'pointer';
-                return true;
-            }
+        const hits = this.raycaster.intersectObjects(this.petBillboards, false);
+        if (hits.length > 0 && hits[0].object.userData.petIndex !== undefined) {
+            this.hoveredPetIndex = hits[0].object.userData.petIndex;
+            document.body.style.cursor = 'pointer';
+            return true;
         }
-        this.hoveredPetIndex = -1;
+        if (wasHovered) {
+            this.hoveredPetIndex = -1;
+            document.body.style.cursor = '';
+        }
         return false;
     }
 
@@ -1744,37 +1780,36 @@ export class FrolickingPetsPack {
     }
 
     handleClick(clientX, clientY, camera) {
+        if (!this.group.visible) return false;
         this.pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
         this.pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
         this.raycaster.setFromCamera(this.pointerNDC, camera);
 
-        const hits = this.raycaster.intersectObjects(this.group.children, true);
-        for (const h of hits) {
-            if (h.object.userData && h.object.userData.petIndex !== undefined) {
-                const pet = this.pets[h.object.userData.petIndex];
-                this._triggerPetClickReaction(pet, 2.25);
-                this._showSpeechBubble(pet);
-                const px = pet.root.position.x;
-                const pz = pet.root.position.z;
-                this._spawnComicFx(px, this.lakeY, pz, 0, 2); // Snow poof
-                this._spawnComicFx(px, this.lakeY, pz, 1, 3); // Pink hearts
-                this._spawnComicFx(px, this.lakeY, pz, 2, 2); // Gold stars
-                this._spawnComicFx(px, this.lakeY, pz, 3, 1); // Music note
+        const hits = this.raycaster.intersectObjects(this.petBillboards, false);
+        if (hits.length > 0 && hits[0].object.userData.petIndex !== undefined) {
+            const pet = this.pets[hits[0].object.userData.petIndex];
+            this._triggerPetClickReaction(pet, 2.25);
+            this._showSpeechBubble(pet);
+            const px = pet.root.position.x;
+            const pz = pet.root.position.z;
+            this._spawnComicFx(px, this.lakeY, pz, 0, 2); // Snow poof
+            this._spawnComicFx(px, this.lakeY, pz, 1, 4); // Pink hearts
+            this._spawnComicFx(px, this.lakeY, pz, 2, 3); // Gold stars
+            this._spawnComicFx(px, this.lakeY, pz, 3, 1); // Music note
 
-                // Subtle sympathy hop & note on nearby companions
-                for (const other of this.pets) {
-                    if (other === pet || other.happyBellyTimer > 0) continue;
-                    const diff = Math.abs(Math.atan2(Math.sin(other.angle - pet.angle), Math.cos(other.angle - pet.angle)));
-                    if (diff < 0.65) {
-                        other.sympathyTimer = 0.48;
-                        other.glowBlend = Math.max(other.glowBlend, 0.55);
-                        this._spawnComicFx(other.root.position.x, this.lakeY, other.root.position.z, 3, 1);
-                    }
+            // Subtle sympathy hop & note on nearby companions
+            for (const other of this.pets) {
+                if (other === pet || other.happyBellyTimer > 0) continue;
+                const diff = Math.abs(Math.atan2(Math.sin(other.angle - pet.angle), Math.cos(other.angle - pet.angle)));
+                if (diff < 0.75) {
+                    other.sympathyTimer = 0.50;
+                    other.glowBlend = Math.max(other.glowBlend, 0.55);
+                    this._spawnComicFx(other.root.position.x, this.lakeY, other.root.position.z, 3, 1);
                 }
-
-                if (this.onPetClicked) this.onPetClicked(pet.spec.name, pet.spec.isCat);
-                return true;
             }
+
+            if (this.onPetClicked) this.onPetClicked(pet.spec.name, pet.spec.isCat);
+            return true;
         }
         return false;
     }
@@ -1789,7 +1824,10 @@ export class FrolickingPetsPack {
     }
 
     reset() {
-        this.hoveredPetIndex = -1;
+        if (this.hoveredPetIndex !== -1) {
+            this.hoveredPetIndex = -1;
+            document.body.style.cursor = '';
+        }
         this.pets.forEach((p, idx) => {
             p.angle = p.spec.startAngle;
             p.happyBellyTimer = 0;
@@ -1809,6 +1847,9 @@ export class FrolickingPetsPack {
             p.mat.uniforms.uWarmth.value = 0.35;
         });
         this.bubbleTimer = 0;
+        this.bubbleTargetPet = null;
+        this.bubbleMesh.position.y = -999;
+        this.bubbleMat.uniforms.uOpacity.value = 0;
         this.tussleActive = false;
         this.tussleTimer = 2.8;
     }
@@ -1868,7 +1909,10 @@ export class FrolickingPetsPack {
         const safeDt = Math.min(dt, 0.08);
         const lerpFast = Math.min(1, safeDt * 14.0);
         const lerpMed = Math.min(1, safeDt * 9.0);
-        const anyOtherIdle = this.pets.filter((pet) => pet.idleTimer > 0).length;
+        let idleCount = 0;
+        for (let k = 0; k < this.pets.length; k++) {
+            if (this.pets[k].idleTimer > 0) idleCount++;
+        }
         const heartBoost = THREE.MathUtils.clamp(morphHeart, 0, 1);
 
         // 3. Update All 4 Hand-Illustrated Kittens & Puppies!
@@ -2016,10 +2060,11 @@ export class FrolickingPetsPack {
             } else {
                 // Occasional staggered idle pause (at most 1-2 pets resting at once)
                 p.idleCooldown -= safeDt;
-                if (p.idleCooldown <= 0 && anyOtherIdle < 2 && !isHovered) {
+                if (p.idleCooldown <= 0 && idleCount < 2 && !isHovered) {
                     p.idleTimer = 1.65 + Math.random() * 0.95;
                     p.idleCooldown = 7.5 + Math.random() * 6.0;
                     p.idleKind = Math.random() > 0.45 ? 0 : 1;
+                    idleCount++;
                 }
 
                 // Joyful Eager Bounding Run around the Frosted Snow-Island!
@@ -2056,8 +2101,8 @@ export class FrolickingPetsPack {
             // Nearby-companion sympathy hop impulse
             if (p.sympathyTimer > 0) {
                 p.sympathyTimer = Math.max(0, p.sympathyTimer - safeDt);
-                const su = 1.0 - p.sympathyTimer / 0.48;
-                extraHop = Math.max(extraHop, Math.sin(su * Math.PI) * 0.42);
+                const su = 1.0 - p.sympathyTimer / 0.50;
+                extraHop = Math.max(extraHop, Math.sin(su * Math.PI) * 0.45);
                 targetRotZ += Math.sin(su * Math.PI * 2.0) * 0.06;
             }
 

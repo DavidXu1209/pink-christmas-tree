@@ -1,7 +1,7 @@
 ﻿/* ==========================================================================
    Enchanted Winter Twilight 3D Christmas Tree — Midnight & Champagne-Gold UI
    Neutral midnight-navy defaults for shared blank.html; princess sakura-blush
-   accents are strictly scoped to data-site="princess" / .site-princess.
+   accents are strictly scoped to data-site="princess".
    WeChat WebGL safe: never use glass blur filters over the canvas.
    ========================================================================== */
 
@@ -17,11 +17,11 @@
     --pink-neon: var(--accent-primary);
     --pink-pastel: var(--accent-soft);
     --pink-cream: var(--ink-cream);
-    --glass-bg: linear-gradient(155deg, rgba(16, 26, 48, 0.78), rgba(10, 17, 34, 0.84));
-    --glass-bg-soft: linear-gradient(155deg, rgba(16, 26, 48, 0.68), rgba(10, 17, 34, 0.74));
+    --glass-bg: linear-gradient(160deg, rgba(15, 25, 46, 0.82), rgba(9, 16, 32, 0.88));
+    --glass-bg-soft: linear-gradient(160deg, rgba(15, 25, 46, 0.76), rgba(9, 16, 32, 0.82));
     --glass-pill-bg: var(--glass-bg-soft);
     --glass-border: rgba(203, 220, 245, 0.24);
-    --glass-border-strong: rgba(245, 208, 138, 0.48);
+    --glass-border-strong: rgba(245, 208, 138, 0.46);
     --glass-specular: inset 0 1px 0 rgba(241, 245, 255, 0.20);
     --glass-hairline-top: var(--glass-specular);
     --glass-hairline-bottom: inset 0 -1px 0 rgba(148, 178, 220, 0.10);
@@ -31,26 +31,27 @@
     --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Princess-only twilight palette (deep midnight-sapphire + sakura-blush, not plum) */
+/* Princess-only smoked-velvet palette (deep midnight-sapphire + sakura #ff9ec6, not magenta/plum) */
 html[data-site="princess"],
-body[data-site="princess"],
-body.site-princess {
+body[data-site="princess"] {
     --bg-twilight: #070c20;
     --accent-primary: #ff9ec6;
     --accent-soft: #ffd4e8;
-    --champagne-gold: #ffd685;
+    --sakura-dusty: #c47b96;
+    --sakura-deep: #7a3f58;
+    --champagne-gold: #f5d08a;
     --ink-cream: #fff7fb;
     --surface-text: #fff7fb;
     --surface-muted: rgba(255, 232, 242, 0.80);
-    --glass-bg: linear-gradient(155deg, rgba(14, 20, 48, 0.80), rgba(18, 16, 42, 0.86));
-    --glass-bg-soft: linear-gradient(155deg, rgba(14, 20, 48, 0.70), rgba(18, 16, 42, 0.76));
+    --glass-bg: linear-gradient(160deg, rgba(14, 20, 48, 0.84), rgba(16, 15, 40, 0.90));
+    --glass-bg-soft: linear-gradient(160deg, rgba(14, 20, 48, 0.80), rgba(16, 15, 40, 0.86));
     --glass-pill-bg: var(--glass-bg-soft);
-    --glass-border: rgba(255, 190, 220, 0.30);
-    --glass-border-strong: rgba(255, 214, 133, 0.54);
+    --glass-border: rgba(245, 208, 138, 0.28);
+    --glass-border-strong: rgba(245, 208, 138, 0.52);
     --glass-specular: inset 0 1px 0 rgba(255, 244, 250, 0.22);
     --glass-hairline-top: var(--glass-specular);
-    --glass-hairline-bottom: inset 0 -1px 0 rgba(255, 214, 133, 0.10);
-    --glass-glow: 0 10px 36px rgba(6, 6, 24, 0.62), 0 0 22px rgba(255, 158, 198, 0.14), var(--glass-hairline-top), var(--glass-hairline-bottom);
+    --glass-hairline-bottom: inset 0 -1px 0 rgba(245, 208, 138, 0.10);
+    --glass-glow: 0 10px 36px rgba(6, 6, 24, 0.62), 0 0 20px rgba(255, 158, 198, 0.12), var(--glass-hairline-top), var(--glass-hairline-bottom);
 }
 
 * {
@@ -73,6 +74,7 @@ html, body {
     padding: 0;
     width: 100%;
     height: 100%;
+    height: 100dvh;
     overflow: hidden;
     background-color: var(--bg-twilight);
     font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
@@ -117,6 +119,7 @@ html, body {
 #stage-badge .pulse-dot {
     width: 7px;
     height: 7px;
+    flex-shrink: 0;
     border-radius: 50%;
     background: var(--champagne-gold);
     box-shadow: 0 0 10px var(--champagne-gold);
@@ -219,6 +222,7 @@ html, body {
     width: 100%;
     max-width: 545px;
     max-height: min(88vh, 690px);
+    max-height: min(88dvh, 690px);
     display: flex;
     flex-direction: column;
     padding: 34px 32px 24px;
@@ -336,6 +340,8 @@ html, body {
     white-space: pre-line;
     margin-bottom: 16px;
     overflow-y: auto;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
     padding-right: 6px;
 }
 
@@ -403,7 +409,7 @@ html, body {
 }
 #bottom-dock {
     position: fixed;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(12px + var(--safe-bottom));
     left: 50%;
     transform: translateX(-50%);
     max-width: calc(100vw - 24px);
@@ -419,11 +425,13 @@ html, body {
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-glow);
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.85s ease, transform 0.45s ease;
 }
 
 #bottom-dock.visible {
     opacity: 1;
+    pointer-events: auto;
 }
 
 .dock-btn {
@@ -469,11 +477,14 @@ html, body {
 /* Right Collapsible Control Drawer */
 #control-drawer {
     position: fixed;
-    top: calc(66px + env(safe-area-inset-top, 0px));
+    top: calc(66px + var(--safe-top));
     right: 24px;
     width: 312px;
-    max-height: calc(100vh - 156px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100vh - 156px - var(--safe-top) - var(--safe-bottom));
+    max-height: calc(100dvh - 156px - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
     z-index: 16;
     padding: 18px 20px;
     border-radius: 20px;
@@ -660,7 +671,7 @@ input[type="range"] {
 /* Webcam AI Hand Gesture Floating Mirror Card */
 #gesture-card {
     position: fixed;
-    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(84px + var(--safe-bottom));
     left: 24px;
     width: 236px;
     z-index: 15;
@@ -849,87 +860,93 @@ input[type="range"] {
 }
 
 /* ==========================================================================
-   Princess-Only Subtle Luxury (Midnight-Sapphire + Sakura-Blush + Champagne)
+   Princess-Only Subtle Luxury (Smoked Midnight-Sapphire + Sakura + Champagne)
    Requires html[data-site="princess"] or body[data-site="princess"].
    ========================================================================== */
+html[data-site="princess"] #stage-badge,
+body[data-site="princess"] #stage-badge {
+    border-color: rgba(245, 208, 138, 0.30);
+    box-shadow: 0 6px 22px rgba(6, 6, 24, 0.48), var(--glass-hairline-top);
+}
+
 html[data-site="princess"] #sound-hint,
 body[data-site="princess"] #sound-hint,
 html[data-site="princess"] #envelope-pill,
 body[data-site="princess"] #envelope-pill {
-    background: linear-gradient(135deg, rgba(14, 22, 52, 0.84), rgba(22, 18, 48, 0.88));
-    border-color: rgba(255, 214, 133, 0.50);
-    box-shadow: 0 8px 24px rgba(6, 6, 24, 0.52), 0 0 18px rgba(255, 158, 198, 0.16), var(--glass-hairline-top);
+    background: linear-gradient(155deg, rgba(14, 21, 50, 0.86), rgba(20, 17, 44, 0.90));
+    border-color: rgba(245, 208, 138, 0.48);
+    box-shadow: 0 8px 24px rgba(6, 6, 24, 0.54), 0 0 18px rgba(255, 158, 198, 0.14), var(--glass-hairline-top);
 }
 
 html[data-site="princess"] #sound-hint:hover,
 body[data-site="princess"] #sound-hint:hover {
-    background: linear-gradient(135deg, rgba(28, 32, 72, 0.90), rgba(120, 44, 86, 0.56));
-    border-color: rgba(255, 214, 133, 0.78);
+    background: linear-gradient(155deg, rgba(24, 30, 66, 0.92), rgba(122, 63, 88, 0.62));
+    border-color: rgba(245, 208, 138, 0.78);
 }
 
 html[data-site="princess"] #envelope-pill:hover,
 body[data-site="princess"] #envelope-pill:hover {
-    border-color: #ffe8a3;
-    box-shadow: 0 10px 28px rgba(6, 6, 24, 0.58), 0 0 22px rgba(255, 158, 198, 0.28), var(--glass-hairline-top);
+    border-color: #f5d08a;
+    box-shadow: 0 10px 28px rgba(6, 6, 24, 0.58), 0 0 20px rgba(255, 158, 198, 0.24), var(--glass-hairline-top);
 }
 
 html[data-site="princess"] #envelope-pill.all-collected,
 body[data-site="princess"] #envelope-pill.all-collected {
-    border-color: rgba(255, 224, 148, 0.92);
-    background: linear-gradient(135deg, rgba(148, 42, 92, 0.84), rgba(168, 102, 34, 0.78));
-    box-shadow: 0 8px 28px rgba(255, 190, 92, 0.36), var(--glass-hairline-top);
+    border-color: rgba(245, 208, 138, 0.90);
+    background: linear-gradient(135deg, rgba(122, 63, 88, 0.88), rgba(164, 114, 48, 0.82));
+    box-shadow: 0 8px 28px rgba(245, 208, 138, 0.30), var(--glass-hairline-top);
 }
 
 html[data-site="princess"] .dock-btn:hover,
 body[data-site="princess"] .dock-btn:hover {
-    background: rgba(255, 158, 198, 0.20);
-    border-color: rgba(255, 214, 133, 0.65);
-    box-shadow: 0 0 18px rgba(255, 158, 198, 0.26);
+    background: rgba(255, 158, 198, 0.18);
+    border-color: rgba(245, 208, 138, 0.64);
+    box-shadow: 0 0 16px rgba(255, 158, 198, 0.22);
 }
 
 html[data-site="princess"] .dock-btn.active,
 body[data-site="princess"] .dock-btn.active {
-    background: linear-gradient(135deg, rgba(196, 74, 132, 0.52), rgba(224, 162, 76, 0.34));
-    border-color: rgba(255, 224, 160, 0.82);
-    box-shadow: 0 0 20px rgba(255, 158, 198, 0.30);
+    background: linear-gradient(135deg, rgba(196, 123, 150, 0.52), rgba(212, 162, 82, 0.34));
+    border-color: rgba(245, 208, 138, 0.82);
+    box-shadow: 0 0 18px rgba(255, 158, 198, 0.24);
 }
 
 html[data-site="princess"] #control-drawer,
 body[data-site="princess"] #control-drawer,
 html[data-site="princess"] #gesture-card,
 body[data-site="princess"] #gesture-card {
-    background: linear-gradient(160deg, rgba(14, 20, 48, 0.90), rgba(18, 15, 42, 0.94));
-    border-color: rgba(255, 190, 220, 0.30);
-    box-shadow: 0 16px 48px rgba(4, 4, 20, 0.68), 0 0 24px rgba(255, 158, 198, 0.12), var(--glass-hairline-top);
+    background: linear-gradient(165deg, rgba(14, 20, 48, 0.90), rgba(16, 15, 40, 0.94));
+    border-color: rgba(245, 208, 138, 0.28);
+    box-shadow: 0 16px 48px rgba(4, 4, 20, 0.68), 0 0 22px rgba(255, 158, 198, 0.10), var(--glass-hairline-top);
 }
 
 html[data-site="princess"] .theme-pill.active,
 body[data-site="princess"] .theme-pill.active {
-    background: linear-gradient(135deg, rgba(196, 74, 132, 0.44), rgba(224, 162, 76, 0.28));
+    background: linear-gradient(135deg, rgba(196, 123, 150, 0.44), rgba(212, 162, 82, 0.28));
     border-color: var(--champagne-gold);
 }
 
 html[data-site="princess"] .small-action-btn,
 body[data-site="princess"] .small-action-btn {
-    background: rgba(196, 74, 132, 0.38);
-    border-color: rgba(255, 214, 133, 0.46);
+    background: rgba(196, 123, 150, 0.38);
+    border-color: rgba(245, 208, 138, 0.46);
 }
 
 html[data-site="princess"] .small-action-btn:hover,
 body[data-site="princess"] .small-action-btn:hover {
-    background: rgba(214, 88, 148, 0.58);
+    background: rgba(196, 123, 150, 0.58);
 }
 
 html[data-site="princess"] #opening-curtain,
 body[data-site="princess"] #opening-curtain {
-    background: radial-gradient(circle at 50% 42%, rgba(20, 24, 58, 0.76) 0%, rgba(8, 10, 28, 0.92) 72%);
+    background: radial-gradient(circle at 50% 42%, rgba(20, 24, 58, 0.78) 0%, rgba(8, 10, 28, 0.93) 72%);
 }
 
 html[data-site="princess"] .curtain-card,
 body[data-site="princess"] .curtain-card {
-    background: linear-gradient(160deg, rgba(16, 22, 54, 0.88), rgba(20, 16, 44, 0.94));
-    border-color: rgba(255, 214, 133, 0.44);
-    box-shadow: 0 24px 72px rgba(4, 4, 20, 0.80), 0 0 38px rgba(255, 158, 198, 0.16), inset 0 1px 0 rgba(255, 244, 250, 0.22), inset 0 -20px 44px rgba(255, 158, 198, 0.06);
+    background: linear-gradient(165deg, rgba(16, 22, 54, 0.88), rgba(18, 15, 42, 0.94));
+    border-color: rgba(245, 208, 138, 0.44);
+    box-shadow: 0 24px 72px rgba(4, 4, 20, 0.80), 0 0 36px rgba(255, 158, 198, 0.14), inset 0 1px 0 rgba(255, 244, 250, 0.22), inset 0 -20px 44px rgba(255, 158, 198, 0.05);
 }
 
 html[data-site="princess"] .curtain-card::before,
@@ -938,41 +955,49 @@ body[data-site="princess"] .curtain-card::before {
     position: absolute;
     inset: 9px;
     border-radius: 20px;
-    border: 1px solid rgba(255, 214, 133, 0.15);
+    border: 1px solid rgba(245, 208, 138, 0.16);
     pointer-events: none;
 }
 
 html[data-site="princess"] .curtain-crown-halo,
 body[data-site="princess"] .curtain-crown-halo {
-    background: radial-gradient(circle at 35% 30%, #ff9ec6, #c43b7c 68%, #731845 100%);
-    border-color: rgba(255, 226, 158, 0.86);
-    box-shadow: 0 8px 26px rgba(196, 59, 124, 0.42), 0 0 22px rgba(255, 214, 133, 0.40);
+    background: radial-gradient(circle at 35% 30%, #ff9ec6, var(--sakura-dusty) 64%, var(--sakura-deep) 100%);
+    border-color: rgba(245, 208, 138, 0.86);
+    box-shadow: 0 8px 26px rgba(122, 63, 88, 0.46), 0 0 20px rgba(245, 208, 138, 0.36);
 }
 
 html[data-site="princess"] .curtain-title,
 body[data-site="princess"] .curtain-title {
-    background: linear-gradient(135deg, #fff8fc 15%, #ffd6e8 56%, #ffe299 92%);
+    font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+    background: linear-gradient(135deg, #fff8fc 15%, #ffd4e8 56%, #f5d08a 92%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
 }
 
+html[data-site="princess"] .letter-to,
+body[data-site="princess"] .letter-to,
+html[data-site="princess"] .letter-from,
+body[data-site="princess"] .letter-from {
+    font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+}
+
 html[data-site="princess"] #btn-open-curtain,
 body[data-site="princess"] #btn-open-curtain {
-    border-color: rgba(255, 232, 174, 0.86);
-    background: linear-gradient(135deg, #c93b7e 0%, #e872a8 52%, #d4923a 100%);
-    box-shadow: 0 10px 28px rgba(180, 48, 112, 0.42), 0 0 22px rgba(255, 214, 133, 0.30), inset 0 1px 0 rgba(255, 248, 252, 0.28);
+    border-color: rgba(245, 208, 138, 0.86);
+    background: linear-gradient(135deg, #9c5674 0%, #c47b96 50%, #c99446 100%);
+    box-shadow: 0 10px 28px rgba(122, 63, 88, 0.42), 0 0 20px rgba(245, 208, 138, 0.28), inset 0 1px 0 rgba(255, 248, 252, 0.28);
 }
 
 html[data-site="princess"] #btn-open-curtain:hover,
 body[data-site="princess"] #btn-open-curtain:hover {
-    box-shadow: 0 14px 34px rgba(214, 72, 138, 0.54), 0 0 28px rgba(255, 214, 133, 0.46), inset 0 1px 0 rgba(255, 248, 252, 0.36);
+    box-shadow: 0 14px 34px rgba(156, 86, 116, 0.52), 0 0 26px rgba(245, 208, 138, 0.42), inset 0 1px 0 rgba(255, 248, 252, 0.36);
 }
 
 html[data-site="princess"] .letter-card,
 body[data-site="princess"] .letter-card {
-    background: linear-gradient(160deg, rgba(16, 22, 54, 0.96), rgba(20, 16, 44, 0.98));
-    border-color: rgba(255, 214, 133, 0.50);
-    box-shadow: 0 24px 64px rgba(2, 4, 18, 0.78), 0 0 38px rgba(255, 158, 198, 0.18), inset 0 1px 0 rgba(255, 244, 250, 0.20), inset 0 0 28px rgba(255, 214, 133, 0.06);
+    background: linear-gradient(165deg, rgba(16, 22, 54, 0.96), rgba(18, 15, 42, 0.98));
+    border-color: rgba(245, 208, 138, 0.48);
+    box-shadow: 0 24px 64px rgba(2, 4, 18, 0.78), 0 0 36px rgba(255, 158, 198, 0.14), inset 0 1px 0 rgba(255, 244, 250, 0.20), inset 0 0 28px rgba(245, 208, 138, 0.05);
 }
 
 html[data-site="princess"] .letter-card::before,
@@ -981,42 +1006,42 @@ body[data-site="princess"] .letter-card::before {
     position: absolute;
     inset: 8px;
     border-radius: 17px;
-    border: 1px solid rgba(255, 214, 133, 0.14);
+    border: 1px solid rgba(245, 208, 138, 0.15);
     pointer-events: none;
 }
 
 html[data-site="princess"] .wax-seal,
 body[data-site="princess"] .wax-seal {
-    background: radial-gradient(circle at 35% 35%, #f472a8, #b0225d 65%, #661034);
-    border-color: #ffd685;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52), 0 0 18px rgba(244, 114, 168, 0.44);
+    background: radial-gradient(circle at 35% 35%, #ff9ec6, var(--sakura-dusty) 62%, var(--sakura-deep) 100%);
+    border-color: #f5d08a;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.52), 0 0 16px rgba(255, 158, 198, 0.36);
 }
 
 html[data-site="princess"] .letter-tab-pill:hover,
 body[data-site="princess"] .letter-tab-pill:hover,
 html[data-site="princess"] .letter-nav-btn:hover,
 body[data-site="princess"] .letter-nav-btn:hover {
-    border-color: rgba(255, 214, 133, 0.65);
-    background: rgba(255, 158, 198, 0.18);
+    border-color: rgba(245, 208, 138, 0.65);
+    background: rgba(255, 158, 198, 0.16);
 }
 
 html[data-site="princess"] .letter-tab-pill.active,
 body[data-site="princess"] .letter-tab-pill.active {
-    border-color: rgba(255, 214, 133, 0.88);
-    background: linear-gradient(135deg, rgba(204, 68, 130, 0.58), rgba(226, 164, 72, 0.42));
-    box-shadow: 0 0 14px rgba(255, 158, 198, 0.34);
+    border-color: rgba(245, 208, 138, 0.88);
+    background: linear-gradient(135deg, rgba(196, 123, 150, 0.58), rgba(212, 162, 82, 0.40));
+    box-shadow: 0 0 14px rgba(255, 158, 198, 0.26);
 }
 
 html[data-site="princess"] .letter-tab-pill.read-done,
 body[data-site="princess"] .letter-tab-pill.read-done {
-    border-color: rgba(255, 214, 133, 0.58);
-    background: rgba(255, 214, 133, 0.10);
+    border-color: rgba(245, 208, 138, 0.58);
+    background: rgba(245, 208, 138, 0.10);
 }
 
 html[data-site="princess"] .letter-wish-btn,
 body[data-site="princess"] .letter-wish-btn {
-    border-color: rgba(255, 214, 133, 0.58);
-    background: linear-gradient(135deg, rgba(196, 68, 128, 0.54), rgba(226, 162, 68, 0.40));
+    border-color: rgba(245, 208, 138, 0.58);
+    background: linear-gradient(135deg, rgba(156, 86, 116, 0.72), rgba(201, 148, 70, 0.56));
 }
 
 html[data-site="princess"] .pink-input option,
@@ -1029,7 +1054,11 @@ html[data-site="princess"] .letter-body::-webkit-scrollbar-thumb,
 body[data-site="princess"] .letter-body::-webkit-scrollbar-thumb,
 html[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb,
 body[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb {
-    background: rgba(255, 190, 220, 0.34);
+    background: rgba(255, 212, 232, 0.34);
+}
+
+#bottom-dock::-webkit-scrollbar {
+    display: none;
 }
 
 @media (max-width: 1120px) {
@@ -1046,7 +1075,7 @@ body[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb {
 
 @media (max-width: 720px) {
     #stage-badge {
-        top: calc(10px + env(safe-area-inset-top, 0px));
+        top: calc(10px + var(--safe-top));
         left: 12px;
         right: auto;
         max-width: calc(100vw - 24px);
@@ -1055,7 +1084,7 @@ body[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb {
         line-height: 1.3;
     }
     #sound-hint {
-        top: calc(10px + env(safe-area-inset-top, 0px));
+        top: calc(10px + var(--safe-top));
         right: 12px;
         padding: 6px 11px;
         font-size: 11px;
@@ -1066,18 +1095,25 @@ body[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb {
         width: auto;
         max-width: none;
         transform: none;
-        border-radius: 20px;
-        bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-        padding: 7px 9px;
-        gap: 5px;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+        border-radius: 999px;
+        bottom: calc(10px + var(--safe-bottom));
+        padding: 6px 10px;
+        gap: 6px;
     }
     .dock-btn {
-        padding: 7px 10px;
+        flex: 0 0 auto;
+        padding: 7px 11px;
         font-size: 11.5px;
     }
     .dock-divider { display: none; }
     #envelope-pill {
-        top: calc(58px + env(safe-area-inset-top, 0px));
+        top: calc(58px + var(--safe-top));
         left: 12px;
         right: auto;
         bottom: auto;
@@ -1091,13 +1127,14 @@ body[data-site="princess"] #control-drawer::-webkit-scrollbar-thumb {
         right: 3vw;
         width: 94vw;
         top: auto;
-        bottom: calc(104px + env(safe-area-inset-bottom, 0px));
-        max-height: 54vh;
+        bottom: calc(68px + var(--safe-bottom));
+        max-height: 56vh;
+        max-height: 56dvh;
         padding: 16px;
     }
     #gesture-card {
         left: 12px;
-        bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(70px + var(--safe-bottom));
         width: 176px;
     }
     #gesture-canvas { height: 112px; }

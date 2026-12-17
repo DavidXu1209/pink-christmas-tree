@@ -69,6 +69,7 @@ export class RomanticAudioEngine {
         this._beatCooldown = 0;
         this._lowFloor = 0.05;
         this._bodyFloor = 0.05;
+        this._needsFluxPrime = true;
     }
 
     initContext() {
@@ -162,6 +163,7 @@ export class RomanticAudioEngine {
         this._lowFloor = 0.05;
         this._bodyFloor = 0.05;
         this._lastBeatPulse = 0;
+        this._needsFluxPrime = true;
     }
 
     _buildHallImpulse(duration, decay) {
@@ -322,11 +324,13 @@ export class RomanticAudioEngine {
         }
         if (this.mode === 'CUSTOM_FILE' && this.audioElement) {
             try {
-                // Warm 0.65s fade-in so vocals/guitar enter smoothly without sudden pop
+                // Warm 0.65s fade-in so the track enters smoothly without sudden pop
                 if (this.userMediaGain && this.ctx) {
+                    this.userMediaGain.gain.cancelScheduledValues(this.ctx.currentTime);
                     this.userMediaGain.gain.setValueAtTime(0.08, this.ctx.currentTime);
                     this.userMediaGain.gain.linearRampToValueAtTime(0.96, this.ctx.currentTime + 0.65);
                 }
+                this._resetEnergyState();
                 await this.audioElement.play();
                 this.isUnlocked = true;
                 this.isPlaying = true;
@@ -404,6 +408,7 @@ export class RomanticAudioEngine {
         if (this.mode === 'CUSTOM_FILE' && this.audioElement) {
             if (this.audioElement.paused) {
                 this.audioElement.currentTime = 0;
+                this._resetEnergyState();
             }
         } else if (this.ctx) {
             this.nextNoteTime = this.ctx.currentTime + 0.06;
@@ -718,6 +723,7 @@ export class RomanticAudioEngine {
         bp.connect(env);
         env.connect(this.sfxGain);
         src.start(now);
+        src.stop(now + dur + 0.05);
 
         if (this.mode !== 'CUSTOM_FILE') {
             const baseIdx = Math.floor(Math.random() * 5) + 3;
@@ -844,18 +850,19 @@ export class RomanticAudioEngine {
 
     update(dt) {
         const safeDt = Math.max(0.001, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
-        this._lastBeatPulse *= Math.exp(-safeDt * 4.2);
-        if (this._lastBeatPulse < 0.001) this._lastBeatPulse = 0;
+        this._lastBeatPulse *= Math.exp(-safeDt * 4.8);
+        if (this._lastBeatPulse < 0.002) this._lastBeatPulse = 0;
         this._beatCooldown = Math.max(0, this._beatCooldown - safeDt);
 
         const isMediaPaused = (this.mode === 'CUSTOM_FILE' && (!this.audioElement || this.audioElement.paused));
         if (!this.analyser || !this.isPlaying || isMediaPaused || !this.ctx || this.ctx.state !== 'running' || this.volume <= 0.001) {
+            this._needsFluxPrime = true;
             const t = performance.now() * 0.001;
             const breath = 0.19 + 0.05 * Math.sin(t * 1.8);
             const idleRate = 1 - Math.exp(-safeDt * 4.0);
-            this.energy.bass += (breath - this.energy.bass) * idleRate;
-            this.energy.mid += (breath * 0.85 - this.energy.mid) * idleRate;
-            this.energy.high += ((0.14 + 0.06 * Math.cos(t * 2.8)) - this.energy.high) * idleRate;
+            this.energy.bass = Math.max(0, Math.min(0.55, this.energy.bass + (breath - this.energy.bass) * idleRate));
+            this.energy.mid = Math.max(0, Math.min(1, this.energy.mid + (breath * 0.85 - this.energy.mid) * idleRate));
+            this.energy.high = Math.max(0, Math.min(1, this.energy.high + ((0.14 + 0.06 * Math.cos(t * 2.8)) - this.energy.high) * idleRate));
             this.energy.overall = this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.20;
             this.energy.beatPulse = 0;
             return this.energy;
@@ -866,6 +873,15 @@ export class RomanticAudioEngine {
         }
 
         this.analyser.getByteFrequencyData(this.freqData);
+
+        if (this._needsFluxPrime) {
+            this._prevFreqData.set(this.freqData);
+            this._lowFloor = this._sampleBand(this._bandBins.low).level;
+            this._bodyFloor = this._sampleBand(this._bandBins.body).level;
+            this._needsFluxPrime = false;
+            this.energy.beatPulse = 0;
+            return this.energy;
+        }
 
         let b = this._sampleBand(this._bandBins.low);
         const lowL = b.level, lowF = b.flux;
@@ -898,36 +914,37 @@ export class RomanticAudioEngine {
         if (onsetStrength > 0.22 && (this._beatCooldown <= 0 || (onsetStrength > 0.72 && this._beatCooldown < 0.08))) {
             const hit = Math.min(1, 0.38 + onsetStrength * 0.62);
             if (hit > this._lastBeatPulse) this._lastBeatPulse = hit;
-            this._beatCooldown = 0.20;
+            this._beatCooldown = 0.18;
         }
 
-        // Track slow baseline floors so sustained chord pads do not flatten the beat.
-        const floorAlpha = 1 - Math.exp(-safeDt / 1.8);
-        this._lowFloor = lowL < this._lowFloor ? lowL : this._lowFloor + (lowL - this._lowFloor) * floorAlpha;
-        this._bodyFloor = bodyL < this._bodyFloor ? bodyL : this._bodyFloor + (bodyL - this._bodyFloor) * floorAlpha;
-        const lowLift = Math.min(1, Math.max(0, (lowL - this._lowFloor * 0.65) * 1.45));
-        const bodyLift = Math.min(1, Math.max(0, (bodyL - this._bodyFloor * 0.65) * 1.45));
+        // Track slow baseline floors so sustained chord pads do not flatten the
+        // breath, while letting the floor settle gently during brief rests.
+        const floorRise = 1 - Math.exp(-safeDt / 2.4);
+        const floorFall = 1 - Math.exp(-safeDt / 0.25);
+        this._lowFloor += (lowL - this._lowFloor) * (lowL < this._lowFloor ? floorFall : floorRise);
+        this._bodyFloor += (bodyL - this._bodyFloor) * (bodyL < this._bodyFloor ? floorFall : floorRise);
+        const lowLift = Math.min(1, Math.max(0, (lowL - this._lowFloor * 0.90) * 2.4));
+        const bodyLift = Math.min(1, Math.max(0, (bodyL - this._bodyFloor * 0.92) * 2.8));
 
         // Keep bass smooth and restrained (~0.15-0.25 baseline, soft-capped at 0.55)
         // with NO beatPulse transient mixed in, so legacy consumers (tree starLight,
         // starHalo, godRayMat, lake warmPool) breathe gently without strobing at 130 BPM.
         // Route the sharp [0, 1] onset transient exclusively through energy.beatPulse.
-        const rawBass = 0.15 + lowL * 0.24 + lowLift * 0.18 + bodyLift * 0.16;
-        const targetBass = this._softCap(rawBass, 0.42, 0.55);
+        const rawBass = 0.15 + lowL * 0.08 + lowLift * 0.36 + bodyLift * 0.48;
+        const targetBass = this._softCap(rawBass, 0.44, 0.55);
         const targetMid = this._softCap(bodyL * 0.52 + midL * 0.48, 0.58, 0.82);
         const shimmer = Math.max(highL, airL * 0.92, midL * 0.68);
         const highFluxBoost = Math.min(1, (highF * 1.2 + midF * 0.55 + airF * 0.75) * 1.2);
         const targetHigh = this._softCap(shimmer * 0.58 + highFluxBoost * 0.28, 0.50, 0.72);
-        const targetPulse = Math.max(this._lastBeatPulse, Math.min(1, onsetStrength * 0.85));
 
-        const bassAlpha = 1 - Math.exp(-safeDt * (targetBass > this.energy.bass ? 6.8 : 3.2));
+        const bassAlpha = 1 - Math.exp(-safeDt * (targetBass > this.energy.bass ? 7.5 : 3.6));
         const midAlpha = 1 - Math.exp(-safeDt * (targetMid > this.energy.mid ? 9.5 : 4.2));
         const highAlpha = 1 - Math.exp(-safeDt * (targetHigh > this.energy.high ? 10.5 : 4.6));
 
-        this.energy.bass += (targetBass - this.energy.bass) * bassAlpha;
-        this.energy.mid += (targetMid - this.energy.mid) * midAlpha;
-        this.energy.high += (targetHigh - this.energy.high) * highAlpha;
-        this.energy.beatPulse = Math.max(0, Math.min(1, targetPulse));
+        this.energy.bass = Math.max(0, Math.min(0.55, this.energy.bass + (targetBass - this.energy.bass) * bassAlpha));
+        this.energy.mid = Math.max(0, Math.min(1, this.energy.mid + (targetMid - this.energy.mid) * midAlpha));
+        this.energy.high = Math.max(0, Math.min(1, this.energy.high + (targetHigh - this.energy.high) * highAlpha));
+        this.energy.beatPulse = Math.max(0, Math.min(1, this._lastBeatPulse));
         this.energy.overall = Math.max(0, Math.min(1, this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.20));
         return this.energy;
     }

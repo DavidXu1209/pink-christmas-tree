@@ -50,55 +50,95 @@ const renderer = new THREE.WebGLRenderer({
     stencil: false,
     preserveDrawingBuffer: false
 });
+const initialPr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
+renderer.setPixelRatio(initialPr);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = isPrincess ? 1.12 : 1.15;
 container.appendChild(renderer.domElement);
 
+function buildPrincessNocturnalEnv(pmremGenerator) {
+    // Throwaway nocturnal studio for crisp jewelry-like bauble reflections (no white office boxes)
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x09081a);
+
+    const cardGeo = new THREE.PlaneGeometry(1, 1);
+    const createdMats = [];
+    const addCard = (color, intensity, pos, scale) => {
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide });
+        createdMats.push(mat);
+        const mesh = new THREE.Mesh(cardGeo, mat);
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.scale.set(scale[0], scale[1], 1);
+        mesh.lookAt(0, 0, 0);
+        envScene.add(mesh);
+    };
+
+    // Warm champagne-gold key & crown glints
+    addCard(0xffe1a0, 3.2, [10, 14, 12], [6, 9]);
+    addCard(0xffd166, 2.4, [4, 16, -4], [5, 5]);
+    addCard(0xfff1cc, 2.0, [-6, 15, 6], [3.5, 4]);
+    // Soft sakura-blush & rose-gold side cards
+    addCard(0xffb7d5, 2.2, [-14, 6, 10], [7, 8]);
+    addCard(0xffc2de, 2.5, [14, 10, -10], [6, 9]);
+    addCard(0xff9ec6, 1.5, [12, 2, 12], [5, 5]);
+    // Cool moonstone-silver crescent strip aligned with (-30, 24, -76)
+    addCard(0xb8e0ff, 2.6, [-10, 11, -16], [4, 11]);
+    addCard(0xdceeff, 1.4, [-16, 12, -8], [3, 6]);
+    // Subtle dark-plum & pearl snow-bounce floor strip
+    addCard(0x52305c, 0.9, [0, -10, 0], [24, 24]);
+    addCard(0xffd4e8, 0.85, [0, -8, 10], [10, 4]);
+
+    const envRT = pmremGenerator.fromScene(envScene, 0.04);
+    cardGeo.dispose();
+    createdMats.forEach(m => m.dispose());
+    return envRT.texture;
+}
+
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 if (isPrincess) {
-    // Dampen RoomEnvironment studio panels so chrome baubles reflect warm gold/sakura/moonstone lights instead of white boxes
-    scene.environmentIntensity = 0.42;
+    scene.environment = buildPrincessNocturnalEnv(pmrem);
+    scene.environmentIntensity = 0.72;
+} else {
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 }
 pmrem.dispose();
 
 // Multi-Tone Enchanted Lighting (Warm Champagne + Sakura + Twilight Ice-Blue Rim)
 const ambientLight = new THREE.AmbientLight(
     naturalNightSky ? 0xc8d8f0 : (isPrincess ? 0xffe6f0 : 0xffe8f2),
-    naturalNightSky ? 0.48 : (isPrincess ? 0.44 : 0.62)
+    naturalNightSky ? 0.48 : (isPrincess ? 0.38 : 0.62)
 );
 scene.add(ambientLight);
 
 if (isPrincess) {
     // Sky-to-ground blush/plum fill for richer shadow separation on 3D baubles & snowfield gifts
-    const hemiLight = new THREE.HemisphereLight(0xffd6eb, 0x241336, 0.48);
+    const hemiLight = new THREE.HemisphereLight(0xffd6eb, 0x221234, 0.46);
     scene.add(hemiLight);
 }
 
 const spotGold = new THREE.SpotLight(
     naturalNightSky ? 0xffe4a8 : (isPrincess ? 0xffd98a : 0xffd166),
-    naturalNightSky ? 400 : (isPrincess ? 520 : 460)
+    naturalNightSky ? 400 : (isPrincess ? 440 : 460)
 );
 spotGold.position.set(isPrincess ? 22 : 24, 34, isPrincess ? 26 : 28);
 spotGold.angle = isPrincess ? 0.54 : 0.58;
 spotGold.penumbra = isPrincess ? 0.72 : 0.65;
 scene.add(spotGold);
 
-// Princess moonstone-ice rim aligned toward the crescent moon at (-30, 24, -76); blank keeps cool cyan
-const spotCyan = new THREE.SpotLight(isPrincess ? 0x9be4ff : 0x67e8f9, isPrincess ? 440 : 340);
-spotCyan.position.set(isPrincess ? -24 : -28, 24, isPrincess ? -28 : -20);
+// Princess moonstone-silver rim aligned toward the crescent moon at (-30, 24, -76); blank keeps cool cyan
+const spotCyan = new THREE.SpotLight(isPrincess ? 0xa8d8ff : 0x67e8f9, isPrincess ? 380 : 340);
+spotCyan.position.set(isPrincess ? -22 : -28, 24, isPrincess ? -30 : -20);
 spotCyan.angle = isPrincess ? 0.58 : 0.62;
-spotCyan.penumbra = isPrincess ? 0.75 : 0.7;
+spotCyan.penumbra = isPrincess ? 0.76 : 0.7;
 scene.add(spotCyan);
 
 // Soft off-axis sakura blossom fill for princess (no neon magenta); blank stays cool blue
 const spotSakura = new THREE.SpotLight(
     naturalNightSky ? 0xa8d4ff : (isPrincess ? 0xffb7d5 : 0xff4da6),
-    naturalNightSky ? 260 : (isPrincess ? 260 : 320)
+    naturalNightSky ? 260 : (isPrincess ? 220 : 320)
 );
-spotSakura.position.set(isPrincess ? -10 : 0, isPrincess ? 14 : 16, isPrincess ? 30 : 32);
+spotSakura.position.set(isPrincess ? -12 : 0, isPrincess ? 13 : 16, isPrincess ? 30 : 32);
 spotSakura.angle = isPrincess ? 0.68 : 0.65;
 spotSakura.penumbra = isPrincess ? 0.85 : 0.75;
 scene.add(spotSakura);
@@ -106,8 +146,8 @@ scene.add(spotSakura);
 let pointLakeBounce = null;
 if (isPrincess) {
     // Back-right rose-gold rim to silhouette the crown and ornaments against the indigo-plum sky
-    const spotRoseRim = new THREE.SpotLight(0xffb8d9, 460);
-    spotRoseRim.position.set(26, 24, -24);
+    const spotRoseRim = new THREE.SpotLight(0xffc2de, 420);
+    spotRoseRim.position.set(26, 23, -24);
     spotRoseRim.angle = 0.54;
     spotRoseRim.penumbra = 0.78;
     spotRoseRim.target.position.set(0, 3.5, 0);
@@ -115,21 +155,23 @@ if (isPrincess) {
     scene.add(spotRoseRim.target);
 
     // Subtle warm sakura bounce from the lit mirror lake onto the 7 PBR gift boxes & lower boughs
-    pointLakeBounce = new THREE.PointLight(0xffc2dd, 28, 34, 1.8);
+    pointLakeBounce = new THREE.PointLight(0xffc2dd, 26, 34, 1.8);
     pointLakeBounce.position.set(0, -9.2, 8);
     scene.add(pointLakeBounce);
 }
 
-// Post-Processing Cinematic Unreal Bloom (calibrated so fireworks & calligraphy stay saturated & razor-sharp!)
+// Post-Processing Cinematic Unreal Bloom (half-res on princess for silkier halo & ~4x lower mobile bloom cost)
 const renderPass = new RenderPass(scene, camera);
+const bloomW = isPrincess ? Math.max(1, Math.floor(window.innerWidth * 0.5)) : window.innerWidth;
+const bloomH = isPrincess ? Math.max(1, Math.floor(window.innerHeight * 0.5)) : window.innerHeight;
 const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
+    new THREE.Vector2(bloomW, bloomH),
     0.48, // strength
     0.42, // radius
     0.48  // threshold
 );
 const composer = new EffectComposer(renderer);
-composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
+composer.setPixelRatio(initialPr);
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(renderPass);
 composer.addPass(bloomPass);
@@ -138,7 +180,7 @@ composer.addPass(bloomPass);
 const vignettePass = new ShaderPass({
     uniforms: {
         tDiffuse: { value: null },
-        uStrength: { value: 0.26 }
+        uStrength: { value: isPrincess ? 0.22 : 0.26 }
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
@@ -164,15 +206,16 @@ controls.dampingFactor = isPrincess ? 0.036 : 0.048;
 controls.enablePan = false;
 controls.minDistance = 18;
 controls.maxDistance = 88;
-controls.maxPolarAngle = Math.PI * 0.60;
+controls.maxPolarAngle = isPrincess ? Math.PI * 0.49 : Math.PI * 0.60;
 controls.minPolarAngle = Math.PI * 0.24;
 
 // --- Instantiate All Subsystems ---
 const audio = new RomanticAudioEngine();
-const nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette });
+const nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette, pixelRatio: initialPr });
 const tree = new PinkParticleChristmasTree(scene, camera, audio, {
     colorful: !!SITE.colorful,
-    evergreen: !!SITE.evergreen
+    evergreen: !!SITE.evergreen,
+    pixelRatio: initialPr
 });
 if (SITE.evergreen || SITE.colorful) {
     bloomPass.strength = 0.20;
@@ -181,7 +224,7 @@ if (SITE.evergreen || SITE.colorful) {
 } else if (isPrincess) {
     // Richer sakura halo strictly under white-out cap (0.36); threshold protects pinpoint stars & mid-tone pink
     bloomPass.strength = 0.30;
-    bloomPass.radius = 0.48;
+    bloomPass.radius = 0.50;
     bloomPass.threshold = 0.68;
     tree.setGlowBoost(0.50);
 } else {
@@ -190,7 +233,8 @@ if (SITE.evergreen || SITE.colorful) {
     tree.setGlowBoost(0.52);
 }
 const fireworks = new PinkFireworksSystem(scene, audio, {
-    style: SITE.id === 'princess' ? 'disney' : 'classic'
+    style: SITE.id === 'princess' ? 'disney' : 'classic',
+    pixelRatio: initialPr
 });
 const calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
 
@@ -234,8 +278,8 @@ function getHeroCameraPose(isPortrait) {
     if (isPrincess) {
         return {
             radius: isPortrait ? 63.0 : 49.5,
-            y: 1.65,
-            targetY: -1.75
+            y: 1.85,
+            targetY: -1.1
         };
     }
     return {
@@ -762,6 +806,7 @@ btnDrawerClose.addEventListener('click', () => {
 });
 
 if (isPrincess && sliderBloom) {
+    sliderBloom.max = String(PRINCESS_BLOOM_CAP);
     sliderBloom.value = String(bloomPass.strength);
 }
 
@@ -773,6 +818,9 @@ document.querySelectorAll('.theme-pill').forEach(btn => {
         const nextBloom = isPrincess ? Math.min(theme.bloom, PRINCESS_BLOOM_CAP) : theme.bloom;
         bloomPass.strength = nextBloom;
         sliderBloom.value = nextBloom;
+        if (isPrincess) {
+            tree.setGlowBoost(Math.min(0.80, 0.38 + nextBloom * 0.40));
+        }
     });
 });
 
@@ -928,11 +976,18 @@ function applyCanvasSize() {
     renderer.setSize(w, h);
     composer.setPixelRatio(pr);
     composer.setSize(w, h);
-    bloomPass.resolution.set(w, h);
-    nightSky.onResize();
-    tree.onResize();
+    if (isPrincess) {
+        const bw = Math.max(1, Math.floor(w * 0.5));
+        const bh = Math.max(1, Math.floor(h * 0.5));
+        bloomPass.resolution.set(bw, bh);
+        bloomPass.setSize(bw, bh);
+    } else {
+        bloomPass.resolution.set(w, h);
+    }
+    nightSky.onResize(pr);
+    tree.onResize(pr);
     lakeAndGifts.onResize(w, h);
-    fireworks.onResize();
+    fireworks.onResize(pr);
     calligraphy.resize();
 }
 function scheduleCanvasSize() {
@@ -1187,7 +1242,7 @@ function animate() {
 
     if (pointLakeBounce) {
         const energy = audioEnergy && Number.isFinite(audioEnergy.overall) ? audioEnergy.overall : 0;
-        pointLakeBounce.intensity = 28 * (0.94 + energy * 0.12);
+        pointLakeBounce.intensity = 26 * (0.94 + energy * 0.12);
     }
 
     nightSky.update(dt, elapsed, t);

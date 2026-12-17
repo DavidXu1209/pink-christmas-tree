@@ -17,9 +17,6 @@ const MAX_SPARKS = 24000;
 // Module-scope reusable scratch objects (avoid per-spoke / per-frame heap allocations)
 const _tmpStart = new THREE.Color();
 const _tmpEnd = new THREE.Color();
-const _tmpMid = new THREE.Color();
-const _tmpTail = new THREE.Color();
-const _tmpTip = new THREE.Color('#fffbeb');
 const _tmpFlash = new THREE.Color();
 const _tmpTrailGold = new THREE.Color('#fde68a');
 const _tmpMuzzle = new THREE.Color('#fff4cc');
@@ -348,13 +345,18 @@ export class PinkFireworksSystem {
                 dy * maxSpeed * velScale,
                 dz * maxSpeed * velScale,
                 _tmpStart, _tmpEnd,
-                (2.25 - frac * 0.92) * sizeScale,
+                (2.80 - frac * 1.05) * sizeScale,
                 baseLife * (1.0 - frac * 0.10),
                 drag, gravity,
                 tw,
-                1.0 - frac * 0.34
+                1.0 - frac * 0.30
             );
         }
+    }
+
+    _spawnBurstFlash(x, y, z, scale, palette) {
+        this._spawnSpark(x, y, z, 0, 0, 0, palette[0], palette[1], 10.5 * scale, 0.22, 0.90, 0, 0, 0.82);
+        this._spawnSpark(x, y, z, 0, 0, 0, palette[1], palette[2], 6.8 * scale, 0.36, 0.90, 0, 0, 0.55);
     }
 
     _spawnMuzzleGlint(x, y, z, accent) {
@@ -419,18 +421,29 @@ export class PinkFireworksSystem {
             // 3 tight parallel strands per frond for lush palm thickness
             for (let s = 0; s < 3; s++) {
                 const spread = (s - 1) * 0.048;
-                const dx = baseDx + spread * Math.cos(az + 1.57);
-                const dy = baseDy + (s === 1 ? 0.03 : -0.015);
-                const dz = baseDz + spread * Math.sin(az + 1.57);
+                let dx = baseDx + spread * Math.cos(az + 1.57);
+                let dy = baseDy + (s === 1 ? 0.03 : -0.015);
+                let dz = baseDz + spread * Math.sin(az + 1.57);
+                const invLen = 1 / (Math.hypot(dx, dy, dz) || 1);
+                dx *= invLen;
+                dy *= invLen;
+                dz *= invLen;
                 this._spawnLightSpoke(
                     x, y, z, dx, dy, dz,
                     (17.2 + s * 0.65) * scale,
                     palette[0], palette[1], palette[2],
-                    scale * (s === 1 ? 1.22 : 0.96),
+                    scale * (s === 1 ? 1.24 : 0.98),
                     2.65 + Math.random() * 0.25,
                     7.8, 0.986, 8, 0.44, s === 1
                 );
             }
+            // Extra strobing crackle pearl at frond tip
+            this._spawnSpark(
+                x, y, z,
+                baseDx * 18.4 * scale, baseDy * 18.4 * scale, baseDz * 18.4 * scale,
+                palette[0], palette[3],
+                2.9 * scale, 2.85, 0.986, 7.6, 1.55 + Math.random(), 0.95
+            );
         }
         // Bright small rising coconut-crown core
         for (let c = 0; c < 18; c++) {
@@ -566,6 +579,35 @@ export class PinkFireworksSystem {
                 (9.2 + Math.random() * 1.2) * scale,
                 palette[0], palette[1], palette[2],
                 scale * 0.88, 2.35 + Math.random() * 0.2, 2.0, 0.982, 5, 0.42, i % 4 === 0
+            );
+        }
+    }
+
+    // Crisp tilted hollow strobe halo + tiny contrasting core
+    _spawnDisneyRing(x, y, z, scale, palette) {
+        const ringSpokes = Math.floor(64 * Math.min(scale, 1.28));
+        _tmpEuler.set(0.32 + (Math.random() - 0.5) * 0.35, 0, (Math.random() - 0.5) * 0.55);
+        for (let i = 0; i < ringSpokes; i++) {
+            const ang = (i / ringSpokes) * Math.PI * 2;
+            _tmpVec.set(Math.cos(ang), Math.sin(ang), 0).applyEuler(_tmpEuler);
+            this._spawnLightSpoke(
+                x, y, z, _tmpVec.x, _tmpVec.y, _tmpVec.z,
+                15.4 * scale,
+                palette[0], palette[1], palette[2],
+                scale * 1.02, 2.65 + Math.random() * 0.2, 1.45, 0.986, 5, 0.34, i % 2 === 0
+            );
+        }
+        for (let c = 0; c < 14; c++) {
+            const u = (c + 0.5) / 14;
+            const ph = Math.acos(1 - 2 * u);
+            const th = c * 2.399963;
+            this._spawnSpark(
+                x, y, z,
+                Math.sin(ph) * Math.cos(th) * 4.5 * scale,
+                Math.cos(ph) * 4.5 * scale,
+                Math.sin(ph) * Math.sin(th) * 4.5 * scale,
+                palette[0], palette[3],
+                2.2 * scale, 1.85, 0.978, 1.2, 1.5 + Math.random(), 0.95
             );
         }
     }
@@ -793,16 +835,16 @@ export class PinkFireworksSystem {
         const q = (delay, sx, ty, type, scale, pal, tz = -21, tx = null, dur = null) => {
             this._queueGroundBurst(delay, sx, ty, type, scale, pal, tz, tx, dur);
         };
-        // t = 0..7.5s: intentionally sparse distant single flank shells (|startX| >= 15)
-        // so the 16 pioneer comets & sakura tree assembly remain the hero focus.
-        q(0.80, -16, 12.8, 'PEONY',         0.96, 2, -21, -18, 0.94); // Sakura Blush
-        q(2.60,  16, 13.8, 'WILLOW',        1.00, 0, -21,  18, 1.00); // Champagne Gold
-        q(4.60, -17, 14.5, 'PALM',          0.98, 3, -22, -20, 1.02); // Moonstone Sapphire
-        q(6.50,  15, 13.6, 'CHRYSANTHEMUM', 0.98, 5, -20,  17, 0.98); // Wisteria-Lavender
+        // t = 0..7.5s: sparse distant single flank shells (|startX| >= 12, clearing foliage & pets,
+        // while staying cleanly inside 9:16 portrait phone FOV during Act 1/2 pull-back).
+        q(0.80, -12.0, 12.8, 'PEONY',         0.98, 2, -21, -13.2, 0.94); // Sakura Blush
+        q(2.60,  12.5, 14.0, 'WILLOW',        1.02, 0, -21,  14.0, 1.00); // Champagne Gold
+        q(4.60, -13.0, 14.8, 'PALM',          1.00, 3, -22, -14.5, 1.02); // Moonstone Sapphire
+        q(6.50,  13.5, 13.8, 'RING',          1.00, 5, -20,  15.0, 0.98); // Wisteria-Lavender Ring
         // t >= 7.8s: silhouette reads -> paired twin lift + high crown centerpiece above star (y > 17.5)
-        q(7.85, -14, 13.8, 'PEONY',         1.02, 4, -20, -15, 0.94); // Apricot-Peach
-        q(7.92,  14, 13.8, 'PEONY',         1.02, 6, -20,  15, 0.94); // Celadon-Mint
-        q(8.80,   0, 18.2, 'CROWN',         1.04, 0, -21,   0, 1.08); // Champagne Crown (clears star halo)
+        q(7.85, -13.0, 14.0, 'PEONY',         1.04, 4, -20, -14.2, 0.94); // Apricot-Peach
+        q(7.92,  13.0, 14.0, 'CHRYSANTHEMUM', 1.04, 6, -20,  14.2, 0.94); // Celadon-Mint
+        q(8.80,   0.0, 18.2, 'CROWN',         1.06, 0, -21,   0.0, 1.08); // Champagne Crown (clears star halo)
     }
 
     // 4-beat choreographed finale across 0.0..6.2s (fits showDuration = 8s), all rising from snow (y = -12.2)
@@ -811,34 +853,34 @@ export class PinkFireworksSystem {
             this._queueGroundBurst(delay, sx, ty, type, scale, pal, tz, tx, dur);
         };
         // Beat 1: Rising Twin Fan Prelude
-        q(0.00, -14, 13.0, 'PALM',          1.08, 0, -20, -17, 0.88);
-        q(0.05,  14, 13.0, 'PALM',          1.08, 0, -20,  17, 0.88);
-        q(0.38, -18, 14.2, 'PEONY',         1.08, 3, -21, -21, 0.94);
-        q(0.43,  18, 14.2, 'PEONY',         1.08, 2, -21,  21, 0.94);
+        q(0.00, -13.0, 13.0, 'PALM',          1.08, 0, -20, -15.0, 0.88);
+        q(0.05,  13.0, 13.0, 'PALM',          1.08, 0, -20,  15.0, 0.88);
+        q(0.38, -16.0, 14.4, 'PEONY',         1.08, 3, -21, -18.5, 0.94);
+        q(0.43,  16.0, 14.4, 'PEONY',         1.08, 2, -21,  18.5, 0.94);
 
-        // Beat 2: Mirrored Jewel Sweeps
-        q(1.55, -15, 15.2, 'CHRYSANTHEMUM', 1.12, 5, -20, -16, 0.98);
-        q(1.70,  15, 15.2, 'CHRYSANTHEMUM', 1.12, 4, -20,  16, 0.98);
-        q(2.05, -19, 16.0, 'CROWN',         1.06, 6, -22, -21, 1.02);
-        q(2.12,  19, 16.0, 'CROWN',         1.06, 1, -22,  21, 1.02);
+        // Beat 2: Mirrored Jewel Sweeps (Chrysanthemum + Ring + Crown)
+        q(1.55, -13.5, 15.2, 'CHRYSANTHEMUM', 1.12, 5, -20, -14.8, 0.98);
+        q(1.70,  13.5, 15.2, 'RING',          1.12, 4, -20,  14.8, 0.98);
+        q(2.05, -17.0, 16.0, 'CROWN',         1.08, 6, -22, -18.8, 1.02);
+        q(2.12,  17.0, 16.0, 'CROWN',         1.08, 1, -22,  18.8, 1.02);
 
         // Beat 3: Royal Sakura Heart & Golden Willow Centerpiece
-        q(3.20, -14, 16.4, 'WILLOW',        1.18, 0, -20, -15, 1.04);
-        q(3.25,  14, 16.4, 'WILLOW',        1.18, 0, -20,  15, 1.04);
-        q(3.55,   0, 18.6, 'HEART',         1.18, 2, -20,   0, 1.12); // Sakura Heart high above star halo
-        q(3.85, -20, 14.4, 'PEONY',         1.08, 7, -21, -22, 0.96);
-        q(3.90,  20, 14.4, 'PEONY',         1.08, 3, -21,  22, 0.96);
+        q(3.20, -13.0, 16.4, 'WILLOW',        1.18, 0, -20, -14.2, 1.04);
+        q(3.25,  13.0, 16.4, 'WILLOW',        1.18, 0, -20,  14.2, 1.04);
+        q(3.55,   0.0, 18.6, 'HEART',         1.18, 2, -20,   0.0, 1.12); // Sakura Heart high above star halo
+        q(3.85, -17.5, 14.4, 'PEONY',         1.08, 7, -21, -19.2, 0.96);
+        q(3.90,  17.5, 14.4, 'RING',          1.08, 3, -21,  19.2, 0.96);
 
         // Beat 4: Grand Crescendo Salvo (peaks ~8.5k–9.5k sparks, well under MAX_SPARKS = 24000)
-        q(5.05, -12, 14.6, 'PALM',          1.12, 1, -19, -13, 0.94);
-        q(5.10,  12, 14.6, 'PALM',          1.12, 1, -19,  13, 0.94);
-        q(5.30, -19, 16.2, 'RAINBOW',       1.14, 0, -22, -22, 1.02);
-        q(5.35,  19, 16.2, 'RAINBOW',       1.14, 0, -22,  22, 1.02);
-        q(5.55, -15, 17.2, 'WILLOW',        1.20, 0, -21, -17, 1.06);
-        q(5.60,  15, 17.2, 'WILLOW',        1.20, 0, -21,  17, 1.06);
-        q(5.82,   0, 18.4, 'CROWN',         1.18, 2, -20,   0, 1.12); // High Sakura-Gold Crown
-        q(6.15,  -9, 18.0, 'WILLOW',        1.14, 1, -22, -10, 1.08);
-        q(6.20,   9, 18.0, 'WILLOW',        1.14, 1, -22,  10, 1.08);
+        q(5.05, -12.0, 14.6, 'PALM',          1.12, 1, -19, -13.0, 0.94);
+        q(5.10,  12.0, 14.6, 'PALM',          1.12, 1, -19,  13.0, 0.94);
+        q(5.30, -16.5, 16.2, 'RAINBOW',       1.14, 0, -22, -18.8, 1.02);
+        q(5.35,  16.5, 16.2, 'RAINBOW',       1.14, 0, -22,  18.8, 1.02);
+        q(5.55, -14.0, 17.2, 'WILLOW',        1.20, 0, -21, -15.8, 1.06);
+        q(5.60,  14.0, 17.2, 'WILLOW',        1.20, 0, -21,  15.8, 1.06);
+        q(5.82,   0.0, 18.4, 'CROWN',         1.18, 2, -20,   0.0, 1.12); // High Sakura-Gold Crown
+        q(6.15,  -8.5, 18.0, 'WILLOW',        1.14, 1, -22,  -9.5, 1.08);
+        q(6.20,   8.5, 18.0, 'WILLOW',        1.14, 1, -22,   9.5, 1.08);
     }
 
     triggerGrandVolley() {
@@ -866,7 +908,7 @@ export class PinkFireworksSystem {
         let type;
         let paletteIdx;
         if (this.style === 'disney') {
-            const types = ['WILLOW', 'PEONY', 'PALM', 'CHRYSANTHEMUM', 'CROWN', 'RAINBOW'];
+            const types = ['WILLOW', 'PEONY', 'PALM', 'CHRYSANTHEMUM', 'CROWN', 'RING', 'RAINBOW'];
             type = preferHeart ? 'HEART' : types[Math.floor(Math.random() * types.length)];
             paletteIdx = preferHeart ? (Math.random() < 0.7 ? 2 : 7) : Math.floor(Math.random() * DISNEY_PALETTES.length);
         } else {
@@ -933,12 +975,14 @@ export class PinkFireworksSystem {
             if (type === 'BOUQUET') { this._spawnBouquet(x, y, z, scale); return; }
             if (type === 'CURTAIN') { this._spawnWillowWall(scale); return; }
             if (type === 'COMET') { this._spawnRisingComet(x, y, z, (Math.random() - 0.5) * 0.7, 0.92, -0.05, 16, scale, 'gold'); return; }
+            this._spawnBurstFlash(x, y, z, scale, type === 'RAINBOW' ? DISNEY_PALETTES[0] : palette);
             if (type === 'WILLOW') { this._spawnDisneyWillow(x, y, z, scale, palette); return; }
             if (type === 'PALM') { this._spawnDisneyPalm(x, y, z, scale, palette); return; }
             if (type === 'PEONY' || type === 'DOUBLE_PEONY') { this._spawnDisneyPeony(x, y, z, scale, palette); return; }
             if (type === 'CHRYSANTHEMUM') { this._spawnDisneyChrysanthemum(x, y, z, scale, palette); return; }
             if (type === 'HEART') { this._spawnDisneyHeart(x, y, z, scale, palette); return; }
             if (type === 'CROWN') { this._spawnDisneyCrown(x, y, z, scale, palette); return; }
+            if (type === 'RING') { this._spawnDisneyRing(x, y, z, scale, palette); return; }
             if (type === 'RAINBOW') { this._spawnDisneyRainbow(x, y, z, scale); return; }
             this._spawnDisneyPeony(x, y, z, scale, palette);
             return;
@@ -1069,10 +1113,10 @@ export class PinkFireworksSystem {
                 const targetY = 8.5 + Math.random() * 10.5;
                 const disney = this.style === 'disney';
                 const types = disney
-                    ? ['WILLOW', 'PEONY', 'PALM', 'HEART', 'CROWN', 'CHRYSANTHEMUM', 'RAINBOW']
+                    ? ['WILLOW', 'PEONY', 'PALM', 'HEART', 'CROWN', 'RING', 'CHRYSANTHEMUM', 'RAINBOW']
                     : ['PEONY', 'RAINBOW', 'HEART', 'CROWN'];
                 const type = types[Math.floor(Math.random() * types.length)];
-                const ambStartX = disney ? side * (13.5 + Math.random() * 10.5) : startX;
+                const ambStartX = disney ? side * (12.5 + Math.random() * 6.5) : startX;
                 const ambStartZ = disney ? (-19 - Math.random() * 6) : startZ;
                 const ambTargetY = disney ? (type === 'HEART' ? 17.8 + Math.random() * 1.4 : 12.2 + Math.random() * 6.0) : targetY;
                 this.launchRocket({
@@ -1098,11 +1142,16 @@ export class PinkFireworksSystem {
             const ease = 1 - Math.pow(1 - p, 1.85);
             const prevX = r.x, prevY = r.y, prevZ = r.z;
 
-            r.x = THREE.MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * 8.0 + r.wobbleSeed) * 0.28 * (1 - p);
+            const isDisney = this.style === 'disney';
+            const wobbleAmp = isDisney
+                ? ((r.type === 'PALM' || r.type === 'CROWN' || r.type === 'RING') ? 0.42 : (r.type === 'HEART' ? 0.08 : 0.24))
+                : 0.28;
+            const wobbleFreq = isDisney ? ((r.type === 'PALM' || r.type === 'RING') ? 13.0 : 8.5) : 8.0;
+            r.x = THREE.MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * wobbleFreq + r.wobbleSeed) * wobbleAmp * (1 - p);
             r.y = THREE.MathUtils.lerp(r.sy, r.ty, ease);
             r.z = THREE.MathUtils.lerp(r.sz, r.tz, ease);
 
-            const trailCount = this.style === 'disney' ? 8 : 3;
+            const trailCount = isDisney ? 8 : 3;
             for (let k = 0; k < trailCount; k++) {
                 const f = k / trailCount;
                 const sx = THREE.MathUtils.lerp(prevX, r.x, f);
@@ -1114,9 +1163,16 @@ export class PinkFireworksSystem {
                     -0.6 - Math.random() * 0.8,
                     (Math.random() - 0.5) * 0.65,
                     _tmpTrailGold, r.palette[1],
-                    (this.style === 'disney' ? 3.1 : 1.25) * Math.max(0.75, r.scale),
-                    (this.style === 'disney' ? 0.88 : 0.30) + Math.random() * 0.18,
+                    (isDisney ? 3.2 : 1.25) * Math.max(0.75, r.scale),
+                    (isDisney ? 0.88 : 0.30) + Math.random() * 0.18,
                     0.96, 1.2, 0.35, 0.95
+                );
+            }
+            if (isDisney) {
+                this._spawnSpark(
+                    r.x, r.y, r.z, 0, -0.3, 0,
+                    _tmpMuzzle, r.palette[0],
+                    4.4 * Math.max(0.75, r.scale), 0.12, 0.92, 0, 0.6, 1.0
                 );
             }
 

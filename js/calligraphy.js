@@ -51,7 +51,7 @@ function drawFourPointStar(ctx, x, y, outerR, innerR, color, alpha) {
 
 export class CalligraphyAndWandOverlay {
     constructor(wandCanvas, scene, camera, audioEngine = null) {
-        this.isPrincess = SITE.id === 'princess';
+        this.isPrincess = !!(SITE && SITE.id === 'princess' && !SITE.evergreen && !SITE.colorful);
         this.canvas = wandCanvas;
         this.ctx = wandCanvas.getContext('2d');
         this.scene = scene;
@@ -95,9 +95,9 @@ export class CalligraphyAndWandOverlay {
 
         this.meshMat = new THREE.MeshBasicMaterial({
             map: this.texture,
-            color: this.isPrincess ? new THREE.Color(1.12, 1.05, 0.90) : new THREE.Color(0xffffff),
+            color: this.isPrincess ? new THREE.Color(1.08, 1.01, 0.84) : new THREE.Color(0xffffff),
             transparent: true,
-            opacity: this.isPrincess ? 0.99 : 0.96,
+            opacity: this.isPrincess ? 1.0 : 0.96,
             depthWrite: false,
             depthTest: false,
             side: THREE.DoubleSide,
@@ -144,12 +144,13 @@ export class CalligraphyAndWandOverlay {
 
         // Scale 3D foreground banner slightly on narrow portrait screens so it fits comfortably
         const isPortrait = this.width < this.height;
-        const s = isPortrait ? 1.22 : 1.38;
+        const isMediumLandscape = !isPortrait && this.width <= 1120;
+        const s = isPortrait ? 1.22 : (this.isPrincess && isMediumLandscape ? 1.30 : 1.38);
         this.skyMesh.scale.set(s, s, s);
         if (this.isPrincess) {
-            // Keep cleanly below the front gifts (lakeY = -12.25) and above #bottom-dock
-            // (including wrapped 2-row dock on <= 1120px landscape and portrait safe-area inset)
-            this._baseY = isPortrait ? -11.0 : (this.width <= 1120 ? -9.20 : -9.45);
+            // Calibrated for hero camera (49.5 / 63.0, y=1.65, targetY=-1.75):
+            // sits cleanly below front gifts (z<=6.15, lakeY=-12.25) & pets and above #bottom-dock
+            this._baseY = isPortrait ? -12.6 : (isMediumLandscape ? -9.85 : -10.35);
         } else {
             this._baseY = isPortrait ? -8.15 : -7.85;
         }
@@ -182,17 +183,18 @@ export class CalligraphyAndWandOverlay {
         sctx.clearRect(0, 0, sw, sh);
 
         const hasCJK = /[\u4e00-\u9fa5]/.test(this.text);
-        let fontSize = hasCJK ? 118 : 134;
+        let fontSize = hasCJK ? (this.isPrincess ? 124 : 118) : (this.isPrincess ? 142 : 134);
         const makeFont = (sz) => hasCJK
-            ? `italic 600 ${sz}px "STKaiti", "KaiTi", "Segoe Script", "Georgia", cursive`
+            ? `italic ${this.isPrincess ? 700 : 600} ${sz}px "STKaiti", "KaiTi", "Segoe Script", "Georgia", cursive`
             : (this.isPrincess
-                ? `italic 600 ${sz}px "Snell Roundhand", "Segoe Script", "Brush Script MT", "Lucida Handwriting", "Gabriola", "Georgia", cursive`
+                ? `italic 700 ${sz}px "Segoe Script", "Snell Roundhand", "Brush Script MT", "Lucida Handwriting", "Georgia", cursive`
                 : `italic 600 ${sz}px "Segoe Script", "Brush Script MT", "Snell Roundhand", "Lucida Handwriting", "Gabriola", "Georgia", cursive`);
 
         sctx.font = makeFont(fontSize);
         let measured = sctx.measureText(this.text).width;
-        if (measured > sw * 0.86) {
-            fontSize = Math.max(54, Math.floor(fontSize * (sw * 0.86) / measured));
+        const maxWidthRatio = this.isPrincess ? 0.88 : 0.86;
+        if (measured > sw * maxWidthRatio) {
+            fontSize = Math.max(54, Math.floor(fontSize * (sw * maxWidthRatio) / measured));
             sctx.font = makeFont(fontSize);
             measured = sctx.measureText(this.text).width;
         }
@@ -208,15 +210,15 @@ export class CalligraphyAndWandOverlay {
 
         // 0. Delicate One-Stroke Golden Princess Tiara / Crown (♛) centered above the greeting!
         const crownCx = TEX_W * 0.5;
-        const crownBaseY = this.isPrincess ? 198 : 128;
-        const crownW = this.isPrincess ? 76 : 68;
+        const crownBaseY = this.isPrincess ? 206 : 128;
+        const crownW = this.isPrincess ? 74 : 68;
         const crownPoly = this.isPrincess ? [
             [crownCx - crownW, crownBaseY],
-            [crownCx - crownW * 1.14, crownBaseY - 40],
-            [crownCx - crownW * 0.52, crownBaseY - 14],
-            [crownCx, crownBaseY - 64],
-            [crownCx + crownW * 0.52, crownBaseY - 14],
-            [crownCx + crownW * 1.14, crownBaseY - 40],
+            [crownCx - crownW * 1.12, crownBaseY - 36],
+            [crownCx - crownW * 0.52, crownBaseY - 12],
+            [crownCx, crownBaseY - 56],
+            [crownCx + crownW * 0.52, crownBaseY - 12],
+            [crownCx + crownW * 1.12, crownBaseY - 36],
             [crownCx + crownW, crownBaseY],
             [crownCx - crownW, crownBaseY]
         ] : [
@@ -246,11 +248,11 @@ export class CalligraphyAndWandOverlay {
         }
         // Dainty pearl / diamond tips on the tiara peaks
         const crownPearls = this.isPrincess ? [
-            [crownCx - crownW * 1.16, crownBaseY - 47, 4.6],
-            [crownCx - crownW * 0.52, crownBaseY - 22, 3.0],
-            [crownCx, crownBaseY - 73, 5.4],
-            [crownCx + crownW * 0.52, crownBaseY - 22, 3.0],
-            [crownCx + crownW * 1.16, crownBaseY - 47, 4.6]
+            [crownCx - crownW * 1.14, crownBaseY - 43, 4.5],
+            [crownCx - crownW * 0.52, crownBaseY - 20, 2.9],
+            [crownCx, crownBaseY - 64, 5.2],
+            [crownCx + crownW * 0.52, crownBaseY - 20, 2.9],
+            [crownCx + crownW * 1.14, crownBaseY - 43, 4.5]
         ] : [
             [crownCx - crownW * 1.14, crownBaseY - 48, 4.4],
             [crownCx, crownBaseY - 70, 4.4],
@@ -261,9 +263,9 @@ export class CalligraphyAndWandOverlay {
         }
         if (this.isPrincess) {
             this.glintAnchors.push(
-                { x: crownCx, y: crownBaseY - 73, phase: 0.2, speed: 2.3, size: 22 },
-                { x: crownCx - crownW * 1.16, y: crownBaseY - 47, phase: 2.1, speed: 2.6, size: 15 },
-                { x: crownCx + crownW * 1.16, y: crownBaseY - 47, phase: 4.0, speed: 2.5, size: 15 }
+                { x: crownCx, y: crownBaseY - 64, phase: 0.2, speed: 2.3, size: 22 },
+                { x: crownCx - crownW * 1.14, y: crownBaseY - 43, phase: 2.1, speed: 2.6, size: 15 },
+                { x: crownCx + crownW * 1.14, y: crownBaseY - 43, phase: 4.0, speed: 2.5, size: 15 }
             );
         }
 
@@ -339,7 +341,7 @@ export class CalligraphyAndWandOverlay {
                 this.strokePoints.push({
                     x: picked.x * scaleX,
                     y: picked.y * scaleY,
-                    r: stepPx * (this.isPrincess ? 1.14 : 0.86) * scaleX,
+                    r: stepPx * (this.isPrincess ? 1.22 : 0.86) * scaleX,
                     jump: isJump
                 });
             }
@@ -451,64 +453,64 @@ export class CalligraphyAndWandOverlay {
             // Rich non-bleaching 24K Champagne-Gold & Rose-Blush metallic calligraphy ink!
             const u = pt.x / TEX_W;
             if (this.isPrincess) {
-                // Smooth 24K liquid-gold -> warm champagne -> subtle whisper rose-gold (no harsh mid-word seam or hot magenta)
+                // Rich 24K royal gold -> radiant gold -> warm champagne-gold (no harsh pink seam or magenta)
                 const wave = 0.5 + 0.5 * Math.sin(u * Math.PI * 3.0 - 0.5);
-                const centerWarmth = Math.exp(-Math.pow((u - 0.5) / 0.24, 2));
-                const cGoldDeep = [242, 186, 68];
-                const cChampagne = [255, 228, 152];
-                const cRoseWhisper = [255, 206, 178];
+                const centerWarmth = Math.exp(-Math.pow((u - 0.5) / 0.28, 2));
+                const cGoldDeep = [235, 172, 42];
+                const cGoldPure = [255, 212, 88];
+                const cChampagne = [255, 234, 150];
                 const baseGold = [
-                    cGoldDeep[0] + (cChampagne[0] - cGoldDeep[0]) * wave,
-                    cGoldDeep[1] + (cChampagne[1] - cGoldDeep[1]) * wave,
-                    cGoldDeep[2] + (cChampagne[2] - cGoldDeep[2]) * wave
+                    cGoldDeep[0] + (cGoldPure[0] - cGoldDeep[0]) * wave,
+                    cGoldDeep[1] + (cGoldPure[1] - cGoldDeep[1]) * wave,
+                    cGoldDeep[2] + (cGoldPure[2] - cGoldDeep[2]) * wave
                 ];
                 const strokeTint = isFlourish
-                    ? lerpRgb([245, 194, 78], [255, 232, 158], wave)
-                    : lerpRgb(baseGold, cRoseWhisper, centerWarmth * 0.28);
+                    ? lerpRgb([240, 182, 54], [255, 224, 122], wave)
+                    : lerpRgb(baseGold, cChampagne, centerWarmth * 0.42);
                 const glowColor = isFlourish
-                    ? 'rgba(248, 192, 66, 0.86)'
-                    : lerpRgba([244, 178, 52], [255, 208, 138], wave * 0.65 + centerWarmth * 0.2, 0.88);
+                    ? 'rgba(245, 180, 42, 0.90)'
+                    : lerpRgba([242, 170, 34], [255, 214, 96], wave * 0.65 + centerWarmth * 0.25, 0.92);
 
-                // Pass 1: Engraved dark-bronze grounding shadow for crisp contrast against the bright snowfield
-                ictx.shadowBlur = 5;
-                ictx.shadowColor = 'rgba(66, 30, 12, 0.48)';
-                ictx.fillStyle = 'rgba(92, 44, 16, 0.34)';
-                ictx.strokeStyle = 'rgba(92, 44, 16, 0.34)';
+                // Pass 1: Crisp dark-espresso contour shadow so gold stays razor-sharp over snow & firework reflections
+                ictx.shadowBlur = 7;
+                ictx.shadowColor = 'rgba(20, 8, 4, 0.78)';
+                ictx.fillStyle = 'rgba(42, 18, 8, 0.72)';
+                ictx.strokeStyle = 'rgba(42, 18, 8, 0.72)';
                 if (prev && !pt.jump) {
-                    ictx.lineWidth = pt.r * 2.15;
+                    ictx.lineWidth = pt.r * 2.38;
                     ictx.beginPath();
-                    ictx.moveTo(prev.x, prev.y + 2.4);
-                    ictx.lineTo(pt.x, pt.y + 2.4);
+                    ictx.moveTo(prev.x, prev.y + 1.8);
+                    ictx.lineTo(pt.x, pt.y + 1.8);
                     ictx.stroke();
                 } else {
                     ictx.beginPath();
-                    ictx.arc(pt.x, pt.y + 2.4, pt.r * 1.08, 0, Math.PI * 2);
+                    ictx.arc(pt.x, pt.y + 1.8, pt.r * 1.18, 0, Math.PI * 2);
                     ictx.fill();
                 }
 
-                // Pass 2: Luminous 24K gold body & warm amber aura
-                ictx.shadowBlur = isFlourish ? 14 : 18;
+                // Pass 2: Luminous 24K royal gold body & warm amber aura
+                ictx.shadowBlur = isFlourish ? 13 : 16;
                 ictx.shadowColor = glowColor;
                 ictx.fillStyle = strokeTint;
                 ictx.strokeStyle = strokeTint;
                 if (prev && !pt.jump) {
-                    ictx.lineWidth = pt.r * 1.98;
+                    ictx.lineWidth = pt.r * 2.02;
                     ictx.beginPath();
                     ictx.moveTo(prev.x, prev.y);
                     ictx.lineTo(pt.x, pt.y);
                     ictx.stroke();
                 } else {
                     ictx.beginPath();
-                    ictx.arc(pt.x, pt.y, pt.r * 1.02, 0, Math.PI * 2);
+                    ictx.arc(pt.x, pt.y, pt.r * 1.04, 0, Math.PI * 2);
                     ictx.fill();
                 }
 
-                // Pass 3: Offset champagne-ivory specular ridge (catches overhead moonlight without bleaching)
+                // Pass 3: Offset ivory-gold specular ridge (catches moonlight & bloom threshold 0.68 cleanly)
                 ictx.shadowBlur = 4;
-                ictx.shadowColor = 'rgba(255, 222, 130, 0.9)';
-                ictx.fillStyle = (i % 5 === 0) ? '#fffdf0' : '#fff2c6';
+                ictx.shadowColor = 'rgba(255, 224, 128, 0.92)';
+                ictx.fillStyle = (i % 5 === 0) ? '#fffef4' : '#fff5cc';
                 ictx.beginPath();
-                ictx.arc(pt.x - 0.9, pt.y - 1.1, pt.r * 0.56, 0, Math.PI * 2);
+                ictx.arc(pt.x - 0.8, pt.y - 1.0, pt.r * 0.58, 0, Math.PI * 2);
                 ictx.fill();
             } else {
                 const glowColor = isFlourish
@@ -618,7 +620,7 @@ export class CalligraphyAndWandOverlay {
         this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
         this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
         this.skyMesh.rotation.y = THREE.MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-        this.skyMesh.position.y = this._baseY + Math.sin(elapsed * 1.5) * 0.05;
+        this.skyMesh.position.y = this._baseY + Math.sin(elapsed * 1.5) * (this.isPrincess ? 0.04 : 0.06);
 
         // 2. Advance stroke-by-stroke 3D sky handwriting
         let activePenTip = null;
@@ -666,16 +668,16 @@ export class CalligraphyAndWandOverlay {
 
                 // Princess: traveling diagonal champagne-gold foil sheen across completed gilded strokes
                 if (this.isPrincess && this.isCompleted) {
-                    const cycle = (elapsed % 5.4) / 5.4;
+                    const cycle = (elapsed % 5.0) / 5.0;
                     if (cycle < 0.42) {
                         const sweep = cycle / 0.42;
                         const sx = -TEX_W * 0.22 + sweep * (TEX_W * 1.44);
                         const bandW = 280;
                         const grad = tctx.createLinearGradient(sx - bandW, 0, sx + bandW, TEX_H * 0.55);
                         grad.addColorStop(0.0, 'rgba(255, 250, 224, 0)');
-                        grad.addColorStop(0.38, 'rgba(255, 232, 168, 0.24)');
-                        grad.addColorStop(0.50, 'rgba(255, 254, 240, 0.56)');
-                        grad.addColorStop(0.62, 'rgba(255, 224, 178, 0.20)');
+                        grad.addColorStop(0.38, 'rgba(255, 232, 168, 0.28)');
+                        grad.addColorStop(0.50, 'rgba(255, 254, 240, 0.62)');
+                        grad.addColorStop(0.62, 'rgba(255, 224, 158, 0.24)');
                         grad.addColorStop(1.0, 'rgba(255, 250, 224, 0)');
                         tctx.globalCompositeOperation = 'source-atop';
                         tctx.globalAlpha = 1.0;

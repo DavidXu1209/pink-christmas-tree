@@ -78,12 +78,12 @@ const SKY_DOME_FRAG = /* glsl */ `
         float isRom = 1.0 - uSkyStyle;
 
         // 1. Calibrated Linear-Light Starry Winter Twilight
-        // Princess (uSkyStyle = 0): deep midnight-sapphire -> dusky indigo-plum -> dusty rose-blush (no magenta)
-        vec3 zenithColRom   = vec3(0.006, 0.011, 0.042);
-        vec3 midHighColRom  = vec3(0.018, 0.018, 0.068);
-        vec3 midSkyColRom   = vec3(0.042, 0.024, 0.074);
-        vec3 horizonColRom  = vec3(0.082, 0.040, 0.068);
-        vec3 nadirColRom    = vec3(0.012, 0.010, 0.032);
+        // Princess (uSkyStyle = 0): deeper velvety midnight-sapphire -> indigo -> dusty rose-blush (no magenta)
+        vec3 zenithColRom   = vec3(0.004, 0.008, 0.034);
+        vec3 midHighColRom  = vec3(0.013, 0.015, 0.056);
+        vec3 midSkyColRom   = vec3(0.032, 0.020, 0.060);
+        vec3 horizonColRom  = vec3(0.078, 0.038, 0.064);
+        vec3 nadirColRom    = vec3(0.010, 0.009, 0.028);
 
         // Natural (uSkyStyle = 1): untouched deep blue night sky
         vec3 zenithColNat   = vec3(0.006, 0.012, 0.048);
@@ -110,7 +110,7 @@ const SKY_DOME_FRAG = /* glsl */ `
             vec3 nebColNat = mix(vec3(0.018, 0.048, 0.11), vec3(0.04, 0.08, 0.16), sin(dir.x * 2.2) * 0.5 + 0.5);
             vec3 nebCol = mix(nebColRom, nebColNat, uSkyStyle);
             float nebFade = smoothstep(-0.04, 0.50, dir.y);
-            sky += nebCol * pow(neb, 2.2) * nebFade * mix(0.46, 0.65, uSkyStyle) * uReveal;
+            sky += nebCol * pow(neb, mix(2.25, 2.1, uSkyStyle)) * nebFade * mix(0.40, 0.65, uSkyStyle) * uReveal;
 
             if (isRom > 0.001 && dir.y > -0.02) {
                 // Tilted diagonal galactic dust ribbon (1 single fbm3 + cheap sin dark rift)
@@ -138,9 +138,9 @@ const SKY_DOME_FRAG = /* glsl */ `
         float auroraMask = smoothstep(0.04, 0.18, dir.y) * smoothstep(0.86, 0.36, dir.y) * smoothstep(0.38, -0.42, dir.z);
         if (auroraMask > 0.001) {
             float ax = atan(dir.x, -dir.z);
-            // Cheap trig warp replaces nested domain-warped FBM for phone fill-rate safety
-            float trigWarp = 0.28 * sin(ax * 2.1 + uTime * 0.13) + 0.16 * cos(ax * 4.7 - uTime * 0.19);
-            float foldWave = fbm3(vec2(ax * 3.2 + trigWarp + uTime * 0.045, uTime * 0.032));
+            // Cheap trig warp replaces nested domain-warped FBM for phone fill-rate safety (princess-only warp)
+            float trigWarp = (0.28 * sin(ax * 2.1 + uTime * 0.13) + 0.16 * cos(ax * 4.7 - uTime * 0.19)) * isRom;
+            float foldWave = fbm3(vec2(ax * mix(3.2, 3.4, uSkyStyle) + trigWarp + uTime * mix(0.045, 0.05, uSkyStyle), uTime * mix(0.032, 0.04, uSkyStyle)));
 
             // Ribbon A: Lower sweeping pleated silk curtain
             float baseA = 0.20 + 0.075 * sin(ax * 2.4 + uTime * 0.11) + 0.055 * foldWave + 0.022 * sin(ax * 5.6 - uTime * 0.17) * isRom;
@@ -187,10 +187,11 @@ const SKY_DOME_FRAG = /* glsl */ `
             vec3 auroraBNat = mix(colVioletNat * 0.9, colIce, 0.55);
 
             vec3 aurora = colA * curtainA * harpShaftsA
-                        + colPearl * lowerHemA * harpShaftsA * 0.26
-                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * mix(0.58, 0.68, uSkyStyle);
+                        + colPearl * lowerHemA * harpShaftsA * 0.30
+                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * mix(0.60, 0.68, uSkyStyle);
 
-            sky += aurora * auroraMask * mix(0.68, 0.78, uSkyStyle) * uReveal;
+            float shimmerRom = 0.90 + 0.10 * sin(uTime * 0.45 + ax * 1.4);
+            sky += aurora * auroraMask * mix(0.72 * shimmerRom, 0.78, uSkyStyle) * uReveal;
         }
 
         // 4. Distant snow-mountain silhouettes (guarded to horizon band — skips ~85% of pixels!)
@@ -209,14 +210,14 @@ const SKY_DOME_FRAG = /* glsl */ `
             // Faint moonlight snow-crest rim on far ridge (princess-only)
             farMtnColRom += vec3(0.055, 0.042, 0.068) * smoothstep(0.84, 1.0, farH) * isRom;
             vec3 farMtnColNat = mix(vec3(0.028, 0.034, 0.072), vec3(0.055, 0.072, 0.12), farH);
-            sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * 0.68 * uReveal);
+            sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * mix(0.72, 0.65, uSkyStyle) * uReveal);
 
             float nearMask = smoothstep(nearRidge + 0.004, nearRidge - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
             float nearH = smoothstep(-0.02, max(0.001, nearRidge), dir.y);
             vec3 nearMtnColRom = mix(vec3(0.016, 0.013, 0.042), vec3(0.040, 0.024, 0.060), nearH);
             nearMtnColRom += vec3(0.042, 0.032, 0.052) * smoothstep(0.86, 1.0, nearH) * isRom;
             vec3 nearMtnColNat = mix(vec3(0.022, 0.028, 0.058), vec3(0.048, 0.058, 0.095), nearH);
-            sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * 0.74 * uReveal);
+            sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * mix(0.78, 0.72, uSkyStyle) * uReveal);
         }
 
         // Restrained horizon mist (never a flat pink fog)
@@ -264,8 +265,8 @@ const STAR_VERT = /* glsl */ `
         vAlpha = uOpacity * vTwinkle;
 
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float px = aSize * (0.88 + 0.18 * vTwinkle) * uPixelRatio * (190.0 / max(1.0, -mvPosition.z));
-        gl_PointSize = clamp(px, 0.9 * uPixelRatio, (aHero > 0.5 ? 15.0 : 6.0) * uPixelRatio);
+        float px = aSize * (0.90 + 0.16 * vTwinkle) * uPixelRatio * (210.0 / max(1.0, -mvPosition.z));
+        gl_PointSize = clamp(px, 2.0 * uPixelRatio, (aHero > 0.5 ? 16.0 : 6.5) * uPixelRatio);
         gl_Position = projectionMatrix * mvPosition;
     }
 `;
@@ -282,21 +283,22 @@ const STAR_FRAG = /* glsl */ `
         float d2 = dot(uv, uv);
         if (d2 > 1.0) discard;
 
-        // Razor-sharp pinpoint core + tight soft halo
-        float core = exp(-d2 * 28.0);
-        float halo = exp(-d2 * 6.0) * 0.24;
+        // Crisp anti-aliased pinpoint core (no sub-pixel vanishing) + tight soft halo
+        float coreExp = vHero > 0.5 ? 18.0 : 10.5;
+        float core = exp(-d2 * coreExp);
+        float halo = exp(-d2 * 3.8) * 0.22;
         float intensity = core + halo;
 
         // Delicate 4-point diffraction sparkle on princess hero stars only
         if (vHero > 0.5) {
             float ax = abs(uv.x);
             float ay = abs(uv.y);
-            float spikeH = exp(-ay * 26.0) * exp(-ax * 3.8);
-            float spikeV = exp(-ax * 26.0) * exp(-ay * 3.8);
-            intensity += (spikeH + spikeV) * (0.28 + 0.18 * vTwinkle);
+            float spikeH = exp(-ay * 18.0) * exp(-ax * 3.2);
+            float spikeV = exp(-ax * 18.0) * exp(-ay * 3.2);
+            intensity += (spikeH + spikeV) * (0.34 + 0.22 * vTwinkle);
         }
 
-        vec3 col = mix(vColor, vec3(1.0), core * 0.55);
+        vec3 col = mix(vColor, vec3(vHero > 0.5 ? 1.15 : 1.02), core * 0.60);
         gl_FragColor = vec4(col, min(1.0, intensity * vAlpha));
     }
 `;
@@ -423,7 +425,7 @@ const METEOR_TRAIL_FRAG = /* glsl */ `
         float d2 = dot(uv, uv);
         if (d2 > 1.0) discard;
 
-        float glow = exp(-d2 * 5.2);
+        float glow = exp(-d2 * 4.2);
         gl_FragColor = vec4(vColor, glow * vAlpha);
     }
 `;
@@ -517,7 +519,7 @@ export class RomanticNightSky {
         const size = 512;
         const cx = size * 0.5;
         const cy = size * 0.5;
-        const moonR = 80;
+        const moonR = 84;
 
         const canvas = document.createElement('canvas');
         canvas.width = size;
@@ -619,16 +621,16 @@ export class RomanticNightSky {
         }
 
         // Crisp sunlit outer limb rim
-        mctx.strokeStyle = isNatural ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 252, 246, 0.78)';
-        mctx.lineWidth = 2.6;
+        mctx.strokeStyle = isNatural ? 'rgba(255, 255, 255, 0.86)' : 'rgba(255, 253, 248, 0.90)';
+        mctx.lineWidth = 2.8;
         mctx.beginPath();
         mctx.arc(cx, cy, moonR - 1.5, 0, Math.PI * 2);
         mctx.stroke();
 
         // Soft inner terminator shading along shadow edge
-        const cutX = cx + 34;
-        const cutY = cy - 22;
-        const cutR = 70;
+        const cutX = cx + 36;
+        const cutY = cy - 23;
+        const cutR = 73;
         const termGrad = mctx.createRadialGradient(cutX, cutY, cutR * 0.86, cutX, cutY, cutR * 1.16);
         termGrad.addColorStop(0.0, isNatural ? 'rgba(90, 115, 150, 0.55)' : 'rgba(120, 96, 118, 0.52)');
         termGrad.addColorStop(0.55, isNatural ? 'rgba(130, 155, 190, 0.18)' : 'rgba(155, 130, 148, 0.16)');
@@ -661,7 +663,7 @@ export class RomanticNightSky {
         });
         this.moonSprite = new THREE.Sprite(this.moonMat);
         this.moonSprite.position.copy(MOON_POS);
-        this.moonSprite.scale.set(22, 22, 1);
+        this.moonSprite.scale.set(24, 24, 1);
         this.moonSprite.renderOrder = -13;
         this.group.add(this.moonSprite);
     }
@@ -998,16 +1000,16 @@ export class RomanticNightSky {
             const isHero = !isNatural && u > 0.982;
             heroes[i] = isHero ? 1.0 : 0.0;
             sizes[i] = isHero
-                ? (4.8 + Math.random() * 2.8)
-                : (0.85 + Math.pow(u, 3.2) * (isNatural ? 2.1 : 2.6));
+                ? (6.8 + Math.random() * 3.6)
+                : (1.45 + Math.pow(u, 3.0) * (isNatural ? 2.4 : 2.9));
 
             phases[i] = Math.random();
             speeds[i] = 0.8 + Math.random() * 2.4;
 
             const pick = palette[i % palette.length];
             const bright = isHero
-                ? (0.95 + Math.random() * 0.18)
-                : (0.42 + Math.pow(u, 0.9) * 0.56);
+                ? (1.0 + Math.random() * 0.16)
+                : (0.55 + Math.pow(u, 0.85) * 0.50);
             cols[i * 3] = pick.r * bright;
             cols[i * 3 + 1] = pick.g * bright;
             cols[i * 3 + 2] = pick.b * bright;
@@ -1042,7 +1044,7 @@ export class RomanticNightSky {
     _buildMeteorPool() {
         this.meteorPool = [];
         this.meteorHeadTex = this._createGlowTexture(64, 0.18);
-        const SEGMENTS = 30;
+        const SEGMENTS = 36;
 
         for (let m = 0; m < 3; m++) {
             const positions = new Float32Array(SEGMENTS * 3);
@@ -1052,7 +1054,7 @@ export class RomanticNightSky {
 
             for (let s = 0; s < SEGMENTS; s++) {
                 const frac = s / (SEGMENTS - 1);
-                sizes[s] = THREE.MathUtils.lerp(1.55, 0.28, Math.pow(frac, 0.72));
+                sizes[s] = THREE.MathUtils.lerp(2.1, 0.55, Math.pow(frac, 0.72));
             }
 
             const geo = new THREE.BufferGeometry();
@@ -1153,6 +1155,10 @@ export class RomanticNightSky {
         this.sleighCooldown = 18.5;
         this.sleighState.active = false;
         this.sleighSprite.visible = false;
+        if (this.sleighTrailAge) {
+            this.sleighTrailAge.fill(99);
+            this.sleighTrailPoints.geometry.attributes.aAge.needsUpdate = true;
+        }
         this.meteorPool.forEach(m => {
             m.active = false;
             m.streak.visible = false;

@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 const TREE_PARTICLE_COUNT = 24000;
-const PRINCESS_TREE_PARTICLE_COUNT = 32000;
+const PRINCESS_TREE_PARTICLE_COUNT = 34500;
 const GROUND_PARTICLE_COUNT = 950;
 const SNOW_PARTICLE_COUNT = 2800;
 const PIONEER_COUNT = 16;
@@ -44,15 +44,15 @@ export const PINK_THEMES = {
         tintB: new THREE.Color('#ffd4e8'), // Light blush
         tintC: new THREE.Color('#ffd166'), // Warm Champagne-Gold accents
         tintD: new THREE.Color('#8a4a63'), // Deep dusty-rose velvet shadow
-        bloom: 0.45
+        bloom: 0.28
     },
     aurora: {
         name: '极光冰粉星彩',
-        tintA: new THREE.Color('#ff2e93'),
+        tintA: new THREE.Color('#ff8ec4'),
         tintB: new THREE.Color('#38bdf8'), // Sakura Pink + Ice-Blue dual tone
         tintC: new THREE.Color('#fbbf24'),
         tintD: new THREE.Color('#3b0764'),
-        bloom: 0.46
+        bloom: 0.30
     },
     classic: {
         name: '玫瑰绯红鎏金',
@@ -60,15 +60,15 @@ export const PINK_THEMES = {
         tintB: new THREE.Color('#fb7185'),
         tintC: new THREE.Color('#f59e0b'),
         tintD: new THREE.Color('#4c0519'),
-        bloom: 0.45
+        bloom: 0.28
     },
     rosegold: {
         name: '蜜桃紫罗兰',
-        tintA: new THREE.Color('#ec4899'),
+        tintA: new THREE.Color('#f7a1c4'),
         tintB: new THREE.Color('#c084fc'),
         tintC: new THREE.Color('#fdba74'),
         tintD: new THREE.Color('#3b0764'),
-        bloom: 0.46
+        bloom: 0.30
     },
     festival: {
         name: '缤纷彩灯',
@@ -247,15 +247,17 @@ const TREE_VERT = /* glsl */ `
             float hNorm = clamp((position.y - (-7.6)) / 19.2, 0.0, 1.0);
             float radXZ = length(position.xz);
             float shellR = max(0.8, 8.9 * pow(max(0.05, 1.0 - hNorm * 0.90), 0.85));
-            float radialAO = smoothstep(0.08, 0.92, radXZ / shellR);
-            vec3 outDir = normalize(vec3(position.x, 0.35, position.z) + vec3(0.0001));
+            float radialAO = smoothstep(0.06, 0.90, radXZ / shellR);
+            vec3 outDir = normalize(vec3(position.x, 0.35 + hNorm * 0.25, position.z) + vec3(0.0001));
             float keyLight = 0.5 + 0.5 * dot(outDir, normalize(vec3(0.45, 0.65, 0.60)));
-            depthAO = mix(0.56, 1.18, radialAO * 0.68 + keyLight * 0.32);
-            // Lift princess foliage slightly to compensate for main.js uGlowBoost=0.52 while preserving deep rose shadows
-            baseCol *= mix(0.92, 1.38, depthAO * 0.62);
-            baseCol = mix(baseCol, baseCol * vec3(1.06, 0.96, 1.00), (1.0 - radialAO) * 0.35);
-            // Subtle warm golden key-rim kiss on outer upper tips
-            baseCol = mix(baseCol, uTintC * 1.18, smoothstep(0.62, 1.0, radialAO * keyLight) * (0.14 + hNorm * 0.16));
+            float moonRim = pow(max(0.0, dot(outDir, normalize(vec3(-0.48, 0.52, -0.62)))), 2.0) * radialAO;
+            depthAO = mix(0.46, 1.22, radialAO * 0.66 + keyLight * 0.34);
+            // Lift princess foliage to compensate for main.js uGlowBoost=0.50 while preserving deep rose shadows
+            baseCol *= mix(0.86, 1.44, depthAO * 0.62);
+            baseCol = mix(baseCol, baseCol * vec3(1.06, 0.94, 0.99), (1.0 - radialAO) * 0.42);
+            // Subtle warm golden key-rim kiss on outer upper tips + cool moonstone back-left separation rim
+            baseCol = mix(baseCol, uTintC * 1.22, smoothstep(0.58, 1.0, radialAO * keyLight) * (0.16 + hNorm * 0.18));
+            baseCol = mix(baseCol, vec3(0.76, 0.88, 1.0), moonRim * 0.16);
         }
 
         float lockFlash = exp(-pow((rawP - 0.94) * 14.0, 2.0)) * (1.0 - step(10.3, uAssembleTime));
@@ -274,7 +276,7 @@ const TREE_VERT = /* glsl */ `
         vColor = baseCol * uGlowBoost;
         vAlpha = smoothstep(0.0, 0.10, rawP) * flightAlpha;
         vHotCore = hotCore;
-        vNeedleAng = atan(position.y * 0.18, position.x + 0.001) + (aProps.y - 0.5) * 1.15;
+        vNeedleAng = atan(position.z, position.x + 0.0001) + (aProps.y - 0.5) * 1.15;
         vNeedleMask = step(role, 0.4) * landed * (1.0 - max(uMorphScatter, uMorphHeart));
         vRole = (role > 3.5) ? mix(0.0, role, landed * (1.0 - max(uMorphScatter, uMorphHeart))) : role;
         vDepthAO = depthAO;
@@ -300,14 +302,13 @@ const TREE_FRAG = /* glsl */ `
     void main() {
         if (vAlpha <= 0.005) discard;
         vec2 uv = (gl_PointCoord - vec2(0.5)) * 2.0;
-
-        float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
-        vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
         float orbD = length(uv);
+        if (orbD > 1.0) discard;
 
         // Sakura 5-petal blossom shape (role == 4 in princess mode, only while landed in TREE)
         if (uPrincess > 0.5 && vRole > 3.5) {
-            if (orbD > 1.0) discard;
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
             float ang = atan(ruv.y, ruv.x);
             float petalWave = 0.5 + 0.5 * cos(ang * 5.0);
             // Delicate sakura petal notch at each tip
@@ -316,18 +317,19 @@ const TREE_FRAG = /* glsl */ `
             float blossomMask = smoothstep(petalR + 0.06, petalR - 0.18, orbD);
             if (blossomMask <= 0.01) discard;
             float center = exp(-orbD * orbD * 18.0);
-            float rimSheen = smoothstep(0.25, petalR, orbD) * 0.24;
-            vec3 stamenCol = vec3(1.0, 0.84, 0.48) * 1.15;
-            vec3 col = mix(vColor * (1.05 + rimSheen), stamenCol, center * 0.55);
+            float rimSheen = smoothstep(0.25, petalR, orbD) * 0.26;
+            vec3 stamenCol = vec3(1.0, 0.84, 0.48) * 1.18;
+            vec3 col = mix(vColor * (1.06 + rimSheen), stamenCol, center * 0.58);
             float peak = max(col.r, max(col.g, col.b));
-            if (peak > 0.92) col *= (0.92 + (peak - 0.92) * 0.40) / peak;
+            if (peak > 0.94) col *= (0.94 + (peak - 0.94) * 0.40) / peak;
             gl_FragColor = vec4(col, min(0.95, blossomMask * vAlpha));
             return;
         }
 
         // Princess fairy-bulb 4-point star sparkle glint on bright twinkle peaks
         if (uPrincess > 0.5 && vRole > 1.5 && vRole < 2.5 && vTwinkle > 0.01) {
-            if (orbD > 1.0) discard;
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
             float core = exp(-orbD * orbD * 10.5);
             float halo = pow(max(0.0, 1.0 - orbD), 2.4) * 0.52;
             float spikeH = exp(-abs(ruv.y) * 14.0) * smoothstep(1.0, 0.05, abs(ruv.x));
@@ -342,19 +344,23 @@ const TREE_FRAG = /* glsl */ `
         }
 
         // Anisotropic feathered velvet spruce needle spray when in TREE foliage mode, silky orb in HEART/SCATTER!
-        float needleA = length(ruv * vec2(0.76, 1.56));
-        float needleB = length(vec2(ruv.x * 0.90 + ruv.y * 0.54, -ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
-        float needleC = length(vec2(ruv.x * 0.90 - ruv.y * 0.54,  ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
-        float tuftD = min(needleA, min(needleB, needleC));
-        if (uPrincess > 0.5) {
-            // Extra fine 4th & 5th side fronds for velvety layered pine needle silhouettes
-            float needleD = length(vec2(ruv.x * 0.68 + ruv.y * 0.74, -ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
-            float needleE = length(vec2(ruv.x * 0.68 - ruv.y * 0.74,  ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
-            tuftD = min(tuftD, min(needleD, needleE));
+        float d = orbD;
+        if (vNeedleMask > 0.01) {
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+            float needleA = length(ruv * vec2(0.76, 1.56));
+            float needleB = length(vec2(ruv.x * 0.90 + ruv.y * 0.54, -ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+            float needleC = length(vec2(ruv.x * 0.90 - ruv.y * 0.54,  ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+            float tuftD = min(needleA, min(needleB, needleC));
+            if (uPrincess > 0.5) {
+                // Extra fine 4th & 5th side fronds for velvety layered pine needle silhouettes
+                float needleD = length(vec2(ruv.x * 0.68 + ruv.y * 0.74, -ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+                float needleE = length(vec2(ruv.x * 0.68 - ruv.y * 0.74,  ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+                tuftD = min(tuftD, min(needleD, needleE));
+            }
+            d = mix(orbD, tuftD, vNeedleMask * (uPrincess > 0.5 ? 0.86 : 0.72));
+            if (d > 1.0) discard;
         }
-
-        float d = mix(orbD, tuftD, vNeedleMask * (uPrincess > 0.5 ? 0.84 : 0.72));
-        if (d > 1.0) discard;
 
         float core = exp(-d * d * (uPrincess > 0.5 ? 5.2 : 6.2));
         float glow = pow(max(0.0, 1.0 - d), 2.15) * (uPrincess > 0.5 ? 0.62 : 0.70);
@@ -497,19 +503,26 @@ const PINE_CORE_FRAG = /* glsl */ `
         if (alpha <= 0.005) discard;
 
         vec3 col;
-        if (uPrincess > 0.5) {
+        if (uEvergreen > 0.5) {
+            // Pure deep spruce green hollows & lit pine crests (zero plum/pink leak on blank evergreen site)
+            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
+            vec3 spruceHollow = uTintD * 0.56 + vec3(0.01, 0.032, 0.018);
+            vec3 pineBody = uTintA * 0.52 + uTintB * 0.26 + uTintD * 0.22;
+            col = mix(spruceHollow, pineBody, tierCrest * (0.78 + 0.22 * tierShade));
+            col = mix(col, uTintC * 0.42 + uTintB * 0.14, smoothstep(0.72, 0.98, hNorm) * 0.28);
+        } else if (uPrincess > 0.5) {
             // Deep dusty-rose velvet interior shadows contrasting luminous sakura crests & warm champagne-gold rim
-            vec3 roseHollow = uTintD * 0.48 + vec3(0.05, 0.015, 0.04);
-            vec3 sakuraVelvet = uTintA * 0.44 + uTintB * 0.16 + uTintD * 0.18;
-            vec3 blushRim = uTintB * 0.58 + uTintC * 0.14;
+            vec3 roseHollow = uTintD * 0.40 + vec3(0.04, 0.012, 0.032);
+            vec3 sakuraVelvet = uTintA * 0.46 + uTintB * 0.18 + uTintD * 0.16;
+            vec3 blushRim = uTintB * 0.62 + uTintC * 0.16;
             float lobeShade = 0.5 + 0.5 * sin(vUv.x * 62.8318 + hNorm * 18.0);
-            float crest = tierCrest * (0.76 + 0.24 * lobeShade);
+            float crest = tierCrest * (0.72 + 0.28 * lobeShade);
             col = mix(roseHollow, sakuraVelvet, crest);
             // Soft velvet Fresnel rim along silhouettes so layered boughs pop against the twilight sky
             float rim = pow(1.0 - facing, 2.2) * tierCrest;
-            col = mix(col, blushRim, rim * 0.42);
+            col = mix(col, blushRim, rim * 0.48);
             // Subtle warm champagne-gold glow near the top star
-            col = mix(col, uTintC * 0.48 + uTintB * 0.18, smoothstep(0.68, 0.98, hNorm) * 0.44);
+            col = mix(col, uTintC * 0.50 + uTintB * 0.18, smoothstep(0.68, 0.98, hNorm) * 0.46);
         } else {
             vec3 plumHollow = uTintD * 0.72 + vec3(0.06, 0.015, 0.12);
             vec3 sakuraBody = uTintA * 0.36 + uTintB * 0.16 + uTintD * 0.24;
@@ -531,12 +544,6 @@ const PINE_CORE_FRAG = /* glsl */ `
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
             col = mix(col, bandCol * 0.70, 0.50);
-        } else if (uEvergreen > 0.5) {
-            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
-            vec3 pineBand = uTintB * 0.55 + uTintA * 0.35;
-            vec3 shadowBand = uTintD * 0.75 + uTintC * 0.15;
-            col = mix(col, mix(shadowBand, pineBand, tierShade), 0.32);
-            col = mix(col, uTintC * 0.35, smoothstep(0.70, 0.98, hNorm) * 0.28);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -759,6 +766,18 @@ export class PinkParticleChristmasTree {
         this.pineCoreMesh = new THREE.Mesh(geo, this.pineCoreMat);
         this.pineCoreMesh.position.y = coreBottomY + coreH * 0.5;
         this.pineCoreMesh.renderOrder = 0;
+        // Live-sync uPixelRatio to renderer.getPixelRatio() before particle draws (matches main.js 1.25 phone cap)
+        this.pineCoreMesh.onBeforeRender = (renderer) => {
+            if (!renderer || typeof renderer.getPixelRatio !== 'function') return;
+            const pr = renderer.getPixelRatio();
+            if (pr > 0 && pr !== this.pixelRatio) {
+                this.pixelRatio = pr;
+                if (this.treeMaterial) this.treeMaterial.uniforms.uPixelRatio.value = pr;
+                if (this.cometMaterial) this.cometMaterial.uniforms.uPixelRatio.value = pr;
+                if (this.groundMaterial) this.groundMaterial.uniforms.uPixelRatio.value = pr;
+                if (this.snowMaterial) this.snowMaterial.uniforms.uPixelRatio.value = pr;
+            }
+        };
         this.rootGroup.add(this.pineCoreMesh);
     }
 
@@ -1094,7 +1113,7 @@ export class PinkParticleChristmasTree {
                     wA = 0.24; wB = 0.58; wC = 0.18; wD = 0.0;
                     accCol = princessAccents[5]; // Delicate frost-petal white
                     accMix = 0.62;
-                    baseSize = (0.86 + Math.random() * 0.38) * lowerPlushScale;
+                    baseSize = (0.78 + Math.random() * 0.34) * lowerPlushScale;
                     role = 0;
                 } else if (bough.wNorm > 0.78 && clusterA > 0.02) {
                     // 3. Soft Champagne-Gold Star-Crown Kiss cascading into Sakura-Pink
@@ -1102,14 +1121,14 @@ export class PinkParticleChristmasTree {
                     wA = 0.38 * (1.0 - crownT * 0.55); wB = 0.32; wC = 0.30 + 0.26 * crownT; wD = 0.0;
                     accCol = princessAccents[0]; // Champagne gold
                     accMix = 0.45 + crownT * 0.24;
-                    baseSize = (0.86 + Math.random() * 0.40) * lowerPlushScale;
+                    baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
                     role = 0;
                 } else if (clusterA > 0.52 && tipFactor > 0.44) {
                     // 4. Warm Champagne-Gold & Creamy Peach-Blush Velvet Sprays
                     wA = 0.36; wB = 0.34; wC = 0.30; wD = 0.0;
                     accCol = (clusterB > 0.05) ? princessAccents[0] : princessAccents[4];
                     accMix = 0.50;
-                    baseSize = (0.86 + Math.random() * 0.40) * lowerPlushScale;
+                    baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
                     role = 0;
                 } else if (tipFactor > 0.36) {
                     // 5. Dominant Romantic Sakura-Pink & Soft Blush Velvet Needles (#ff9ec6 / #ffd4e8)
@@ -1118,14 +1137,14 @@ export class PinkParticleChristmasTree {
                     wB = 0.42 - 0.22 * blushShift;
                     wC = 0.04;
                     wD = 0.06;
-                    baseSize = (0.86 + Math.random() * 0.42) * lowerPlushScale;
+                    baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
                     role = 0;
                 } else {
                     // 6. Deep Dusty-Rose Velvet Inner Bough Shadows (#8a4a63, sculpts the 13 lush 3D tiers!)
                     wA = 0.26; wB = 0.10; wC = 0.04; wD = 0.60;
                     accCol = princessAccents[6];
                     accMix = 0.28;
-                    baseSize = (0.84 + Math.random() * 0.38) * lowerPlushScale;
+                    baseSize = (0.76 + Math.random() * 0.34) * lowerPlushScale;
                     role = 0;
                 }
             }
@@ -1262,29 +1281,59 @@ export class PinkParticleChristmasTree {
         }
         trunkGeo.computeVertexNormals();
 
-        const trunkMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
-            color: 0x7a3448,
-            emissive: 0x2c0d18,
-            emissiveIntensity: 0.24,
-            metalness: 0.14,
-            roughness: 0.78,
-            transparent: true,
-            opacity: 0.96
+        // Tiny procedural vertical-bark bump texture so the trunk reads like grounded organic wood, never plastic
+        let barkBumpTex = null;
+        if (typeof document !== 'undefined') {
+            const bCanvas = document.createElement('canvas');
+            bCanvas.width = 128;
+            bCanvas.height = 128;
+            const bCtx = bCanvas.getContext('2d');
+            if (bCtx) {
+                bCtx.fillStyle = '#808080';
+                bCtx.fillRect(0, 0, 128, 128);
+                for (let x = 0; x < 128; x += 2) {
+                    const shade = 70 + Math.floor((Math.sin(x * 0.47) * 0.5 + 0.5) * 85 + (Math.sin(x * 1.9) * 0.5 + 0.5) * 40);
+                    bCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+                    bCtx.fillRect(x, 0, 2, 128);
+                }
+                barkBumpTex = new THREE.CanvasTexture(bCanvas);
+                barkBumpTex.wrapS = THREE.RepeatWrapping;
+                barkBumpTex.wrapT = THREE.RepeatWrapping;
+                barkBumpTex.repeat.set(3, 2);
+            }
+        }
+
+        const trunkMat = new THREE.MeshStandardMaterial(this.evergreen ? {
+            color: 0x4a2e1b,
+            emissive: 0x1a0f08,
+            emissiveIntensity: 0.18,
+            metalness: 0.0,
+            roughness: 0.88,
+            bumpMap: barkBumpTex,
+            bumpScale: 0.06
+        } : this.isPrincess ? {
+            color: 0x5a2735,
+            emissive: 0x240a14,
+            emissiveIntensity: 0.22,
+            metalness: 0.0,
+            roughness: 0.86,
+            bumpMap: barkBumpTex,
+            bumpScale: 0.06
         } : {
             color: 0x6b2436,
             emissive: 0x3b0d1d,
-            emissiveIntensity: 0.34,
-            metalness: 0.25,
-            roughness: 0.62,
-            transparent: true,
-            opacity: 0.94
+            emissiveIntensity: 0.28,
+            metalness: 0.0,
+            roughness: 0.86,
+            bumpMap: barkBumpTex,
+            bumpScale: 0.05
         });
         const trunkMesh = new THREE.Mesh(trunkGeo, trunkMat);
         trunkMesh.position.y = -12.25 + trunkH * 0.5;
         trunkMesh.renderOrder = -2;
         this.trunkGroup.add(trunkMesh);
 
-        // Soft snow-bank root collar hugging the rosewood trunk seamlessly into the rolling winter snowfield!
+        // Soft snow-bank root collar hugging the trunk seamlessly into the winter snowfield with grounded contact AO!
         const skirtGeo = new THREE.CircleGeometry(5.6, 56, 0, Math.PI * 2);
         skirtGeo.rotateX(-Math.PI / 2);
         this.snowSkirtMat = new THREE.ShaderMaterial({
@@ -1308,10 +1357,13 @@ export class PinkParticleChristmasTree {
                     if (r > 5.6 || uOpacity <= 0.005) discard;
                     float mask = smoothstep(5.5, 1.6, r);
                     float t = exp(-r * r * 0.14);
-                    // Keep neutral cool winter snow on evergreen so zero lavender/pink leaks onto the blank snowfield
-                    vec3 outerCol = uEvergreen > 0.5 ? vec3(0.32, 0.36, 0.40) : vec3(0.33, 0.33, 0.39);
-                    vec3 innerCol = uEvergreen > 0.5 ? vec3(0.37, 0.41, 0.44) : vec3(0.42, 0.36, 0.40);
+                    // Neutral cool winter snow on evergreen (zero lavender/pink leak); seam-matched with gifts.js on princess
+                    vec3 outerCol = uEvergreen > 0.5 ? vec3(0.32, 0.36, 0.40) : vec3(0.30, 0.29, 0.36);
+                    vec3 innerCol = uEvergreen > 0.5 ? vec3(0.37, 0.41, 0.44) : vec3(0.40, 0.35, 0.39);
                     vec3 rootSnow = mix(outerCol, innerCol, t);
+                    // Soft radial contact-AO shadow directly beneath the trunk root so the tree sits firmly planted
+                    float rootAO = 1.0 - 0.38 * exp(-r * r * 0.68);
+                    rootSnow *= rootAO;
                     gl_FragColor = vec4(rootSnow, mask * 0.88 * uOpacity);
                 }
             `,
@@ -1356,8 +1408,8 @@ export class PinkParticleChristmasTree {
             uniforms: {
                 uTime: { value: 0 },
                 uOpacity: { value: 0 },
-                uColA: { value: new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff5da2') },
-                uColB: { value: new THREE.Color(this.isPrincess ? '#ffd4e8' : '#ffd6e8') }
+                uColA: { value: new THREE.Color(this.evergreen ? '#f5d08a' : (this.isPrincess ? '#ff9ec6' : '#ff5da2')) },
+                uColB: { value: new THREE.Color(this.evergreen ? '#fff4d6' : (this.isPrincess ? '#ffd4e8' : '#ffd6e8')) }
             },
             transparent: true,
             depthWrite: false,
@@ -1367,12 +1419,14 @@ export class PinkParticleChristmasTree {
 
         const pearlGeo = new THREE.SphereGeometry(0.115, 10, 10);
         const pearlGoldMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
-            color: 0xffe9a3, emissive: 0xb87d14, emissiveIntensity: 0.62, metalness: 0.96, roughness: 0.10
+            color: 0xffe9a3, emissive: 0xb87d14, emissiveIntensity: 0.52, metalness: 0.96, roughness: 0.10
         } : {
             color: 0xfff3c4, emissive: 0xd97706, emissiveIntensity: 0.72, metalness: 0.92, roughness: 0.12
         });
-        const pearlRoseMat = new THREE.MeshStandardMaterial(this.isPrincess ? {
-            color: 0xffd4e8, emissive: 0xc96b92, emissiveIntensity: 0.52, metalness: 0.86, roughness: 0.14
+        const pearlRoseMat = new THREE.MeshStandardMaterial(this.evergreen ? {
+            color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.45, metalness: 0.88, roughness: 0.14
+        } : this.isPrincess ? {
+            color: 0xffd4e8, emissive: 0xc96b92, emissiveIntensity: 0.42, metalness: 0.86, roughness: 0.14
         } : {
             color: 0xffd6e8, emissive: 0xdb2777, emissiveIntensity: 0.65, metalness: 0.88, roughness: 0.14
         });
@@ -1446,14 +1500,15 @@ export class PinkParticleChristmasTree {
         const sphereGeo = new THREE.SphereGeometry(0.32, 16, 16);
         const crystalGeo = new THREE.OctahedronGeometry(0.35, 0);
         const bowLoopGeo = new THREE.TorusGeometry(0.22, 0.058, 8, 16);
+        const bowKnotGeo = new THREE.SphereGeometry(0.09, 8, 8);
 
         const ornMaterials = this.isPrincess ? [
-            // Royal sakura & champagne-gold suite (never cyan/emerald/magenta clash)
-            new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0x8a5a08, emissiveIntensity: 0.48, metalness: 0.96, roughness: 0.10 }), // Mirror champagne gold
-            new THREE.MeshStandardMaterial({ color: 0xfff0c2, emissive: 0x7c5a18, emissiveIntensity: 0.42, metalness: 0.92, roughness: 0.12 }), // Warm ivory champagne
-            new THREE.MeshStandardMaterial({ color: 0xffb3d1, emissive: 0x7a3150, emissiveIntensity: 0.36, metalness: 0.84, roughness: 0.16 }), // Brushed sakura rose-gold
-            new THREE.MeshStandardMaterial({ color: 0xffd4e8, emissive: 0x6e3a52, emissiveIntensity: 0.34, metalness: 0.80, roughness: 0.14 }), // Soft sakura pearl
-            new THREE.MeshStandardMaterial({ color: 0xf4b942, emissive: 0x784a06, emissiveIntensity: 0.46, metalness: 0.95, roughness: 0.14 })  // Rich antique gold
+            // Royal sakura & champagne-gold suite with varied finishes (mirror, satin, pearl, matte-rose)
+            new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0x8a5a08, emissiveIntensity: 0.42, metalness: 0.96, roughness: 0.10 }), // Mirror champagne gold
+            new THREE.MeshStandardMaterial({ color: 0xfff0c2, emissive: 0x7c5a18, emissiveIntensity: 0.36, metalness: 0.90, roughness: 0.18 }), // Warm ivory champagne satin
+            new THREE.MeshStandardMaterial({ color: 0xffb3d1, emissive: 0x7a3150, emissiveIntensity: 0.32, metalness: 0.78, roughness: 0.24 }), // Brushed sakura rose-gold
+            new THREE.MeshStandardMaterial({ color: 0xffd4e8, emissive: 0x6e3a52, emissiveIntensity: 0.30, metalness: 0.42, roughness: 0.22 }), // Soft sakura pearl quartz
+            new THREE.MeshStandardMaterial({ color: 0xf4b942, emissive: 0x784a06, emissiveIntensity: 0.40, metalness: 0.94, roughness: 0.16 })  // Rich antique gold
         ] : [
             new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0x785006, emissiveIntensity: 0.55, metalness: 0.95, roughness: 0.12 }),
             new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0e4f68, emissiveIntensity: 0.50, metalness: 0.88, roughness: 0.14 }),
@@ -1462,17 +1517,27 @@ export class PinkParticleChristmasTree {
             new THREE.MeshStandardMaterial({ color: 0xd8b4fe, emissive: 0x3b0764, emissiveIntensity: 0.52, metalness: 0.90, roughness: 0.12 })
         ];
 
-        for (let k = 0; k < 72; k++) {
-            const hNorm = 0.03 + (k / 72) * 0.89;
+        const ornamentCount = this.isPrincess ? 84 : 72;
+        for (let k = 0; k < ornamentCount; k++) {
+            const u = k / ornamentCount;
+            // Area-weighted distribution synced to WHORLS = 13 for princess so lower skirt is richly adorned
+            const hNorm = this.isPrincess
+                ? (0.04 + (1.0 - Math.sqrt(1.0 - u * 0.94)) * 0.88)
+                : (0.03 + u * 0.89);
             const y = FOLIAGE_BASE_Y - 0.05 + hNorm * (FOLIAGE_TOP_Y - FOLIAGE_BASE_Y + 0.4);
-            const tierVal = hNorm * 8.0;
+            const tierVal = hNorm * (this.isPrincess ? (WHORLS - 1) : 8.0);
             const tierFrac = tierVal - Math.floor(tierVal);
-            const flare = 0.72 + 0.36 * Math.pow(1.0 - tierFrac, 1.35);
-            const r = (FOLIAGE_BASE_R - 0.5) * Math.pow(1.0 - hNorm, 0.88) * flare + 0.15;
+            const flare = 0.74 + 0.34 * Math.pow(1.0 - tierFrac, 1.32);
+            let r = (FOLIAGE_BASE_R - 0.45) * Math.pow(1.0 - hNorm, 0.88) * flare + 0.16;
+            if (this.isPrincess) {
+                r *= (1.0 + 0.06 * Math.sin(hNorm * Math.PI * 1.15) - 0.03 * Math.pow(hNorm, 1.8));
+            }
             const ang = k * 2.39996 + 0.6;
 
-            // Bias slightly toward warm champagne-gold baubles so they pop richly against icy-silver foliage!
-            const mat = (k % 3 === 0) ? ornMaterials[0] : ornMaterials[k % ornMaterials.length];
+            // Bias toward champagne-gold & rose-gold baubles for princess
+            const mat = this.isPrincess
+                ? ((k % 3 === 0) ? ornMaterials[0] : (k % 5 === 0 ? ornMaterials[4] : ornMaterials[k % ornMaterials.length]))
+                : ((k % 3 === 0) ? ornMaterials[0] : ornMaterials[k % ornMaterials.length]);
             let item;
 
             if (k % 7 === 0) {
@@ -1483,7 +1548,7 @@ export class PinkParticleChristmasTree {
                 const loopR = new THREE.Mesh(bowLoopGeo, ornMaterials[2]);
                 loopR.position.x = 0.15;
                 loopR.rotation.z = -0.45;
-                const knot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), ornMaterials[0]);
+                const knot = new THREE.Mesh(bowKnotGeo, ornMaterials[0]);
                 item.add(loopL, loopR, knot);
                 item.lookAt(Math.cos(ang) * 20, y, Math.sin(ang) * 20);
             } else if (k % 4 === 0) {
@@ -1492,7 +1557,9 @@ export class PinkParticleChristmasTree {
                 item = new THREE.Mesh(sphereGeo, mat);
             }
 
-            const sizeScale = (0.70 + (1.0 - hNorm) * 0.42);
+            // Three couture size tiers (hero / medium / micro) for princess
+            const tierScale = this.isPrincess ? (k % 6 === 0 ? 1.24 : (k % 3 === 0 ? 0.92 : 0.68)) : 1.0;
+            const sizeScale = (0.72 + (1.0 - hNorm) * 0.40) * tierScale;
             item.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
             item.scale.setScalar(0.0001);
             this.decorGroup.add(item);
@@ -1501,7 +1568,7 @@ export class PinkParticleChristmasTree {
                 mesh: item,
                 targetScale: sizeScale,
                 spin: (k % 4 === 0) ? (0.8 + Math.random() * 0.8) : 0,
-                appearDelay: 8.1 + (k / 72) * 1.6
+                appearDelay: 8.1 + u * 1.6
             });
         }
     }
@@ -1565,15 +1632,15 @@ export class PinkParticleChristmasTree {
         const starMat = new THREE.MeshStandardMaterial({
             color: new THREE.Color('#fffbeb'),
             emissive: new THREE.Color('#fbbf24'),
-            emissiveIntensity: 1.85,
+            emissiveIntensity: this.isPrincess ? 1.52 : 1.85,
             metalness: 0.92,
             roughness: 0.10
         });
 
         const roseAccentMat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(this.isPrincess ? '#ffd4e8' : '#ffd6e8'),
-            emissive: new THREE.Color(this.isPrincess ? '#ff9ec6' : '#ff4da6'),
-            emissiveIntensity: this.isPrincess ? 1.35 : 1.65,
+            color: new THREE.Color(this.evergreen ? '#fff3c4' : (this.isPrincess ? '#ffd4e8' : '#ffd6e8')),
+            emissive: new THREE.Color(this.evergreen ? '#f59e0b' : (this.isPrincess ? '#ff9ec6' : '#ff4da6')),
+            emissiveIntensity: this.evergreen ? 1.15 : (this.isPrincess ? 1.12 : 1.65),
             metalness: 0.85,
             roughness: 0.15
         });
@@ -1599,8 +1666,8 @@ export class PinkParticleChristmasTree {
         });
 
         // Subtle Rotating Celestial Astrolabe Rings + Razor-Sharp Diffraction Cross-Starflare!
-        const ringMatA = new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending });
-        const ringMatB = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending });
+        const ringMatA = new THREE.MeshBasicMaterial({ color: this.isPrincess ? 0xffd166 : 0xfde68a, transparent: true, opacity: this.isPrincess ? 0.48 : 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+        const ringMatB = new THREE.MeshBasicMaterial({ color: this.isPrincess ? 0xffd4e8 : 0x7dd3fc, transparent: true, opacity: this.isPrincess ? 0.36 : 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
         this.astroRingA = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.024, 8, 64), ringMatA);
         this.astroRingB = new THREE.Mesh(new THREE.TorusGeometry(2.30, 0.020, 8, 64), ringMatB);
         this.astroRingA.rotation.x = 0.65;
@@ -1844,6 +1911,7 @@ export class PinkParticleChristmasTree {
         const resolvedKey = PINK_THEMES[themeKey] ? themeKey : fallbackKey;
         const theme = PINK_THEMES[resolvedKey];
         const isEvergreenTheme = resolvedKey === 'evergreen';
+        const isColorfulTheme = resolvedKey === 'festival';
         this.treeMaterial.uniforms.uTintA.value.copy(theme.tintA);
         this.treeMaterial.uniforms.uTintB.value.copy(theme.tintB);
         this.treeMaterial.uniforms.uTintC.value.copy(theme.tintC);
@@ -1854,9 +1922,12 @@ export class PinkParticleChristmasTree {
             this.pineCoreMat.uniforms.uTintC.value.copy(theme.tintC);
             this.pineCoreMat.uniforms.uTintD.value.copy(theme.tintD);
             this.pineCoreMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+            this.pineCoreMat.uniforms.uColorful.value = isColorfulTheme ? 1 : 0;
+            this.pineCoreMat.uniforms.uPrincess.value = (!isEvergreenTheme && !isColorfulTheme) ? 1 : 0;
         }
         if (this.godRayMat) {
             this.godRayMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+            this.godRayMat.uniforms.uPrincess.value = (!isEvergreenTheme && !isColorfulTheme) ? 1 : 0;
         }
         if (this.snowSkirtMat) {
             this.snowSkirtMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;

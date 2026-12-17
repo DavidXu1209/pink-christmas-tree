@@ -24001,6 +24001,7 @@
       this._beatCooldown = 0;
       this._lowFloor = 0.05;
       this._bodyFloor = 0.05;
+      this._needsFluxPrime = true;
     }
     initContext() {
       if (this.ctx) return;
@@ -24074,6 +24075,7 @@
       this._lowFloor = 0.05;
       this._bodyFloor = 0.05;
       this._lastBeatPulse = 0;
+      this._needsFluxPrime = true;
     }
     _buildHallImpulse(duration, decay) {
       const rate = this.ctx.sampleRate;
@@ -24224,9 +24226,11 @@
       if (this.mode === "CUSTOM_FILE" && this.audioElement) {
         try {
           if (this.userMediaGain && this.ctx) {
+            this.userMediaGain.gain.cancelScheduledValues(this.ctx.currentTime);
             this.userMediaGain.gain.setValueAtTime(0.08, this.ctx.currentTime);
             this.userMediaGain.gain.linearRampToValueAtTime(0.96, this.ctx.currentTime + 0.65);
           }
+          this._resetEnergyState();
           await this.audioElement.play();
           this.isUnlocked = true;
           this.isPlaying = true;
@@ -24296,6 +24300,7 @@
       if (this.mode === "CUSTOM_FILE" && this.audioElement) {
         if (this.audioElement.paused) {
           this.audioElement.currentTime = 0;
+          this._resetEnergyState();
         }
       } else if (this.ctx) {
         this.nextNoteTime = this.ctx.currentTime + 0.06;
@@ -24567,6 +24572,7 @@
       bp.connect(env);
       env.connect(this.sfxGain);
       src.start(now2);
+      src.stop(now2 + dur + 0.05);
       if (this.mode !== "CUSTOM_FILE") {
         const baseIdx = Math.floor(Math.random() * 5) + 3;
         this._playCelestaNote(this.chimesScale[baseIdx], now2 + 0.03, 0.7, 0.05 * scale, true);
@@ -24674,17 +24680,18 @@
     }
     update(dt) {
       const safeDt = Math.max(1e-3, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
-      this._lastBeatPulse *= Math.exp(-safeDt * 4.2);
-      if (this._lastBeatPulse < 1e-3) this._lastBeatPulse = 0;
+      this._lastBeatPulse *= Math.exp(-safeDt * 4.8);
+      if (this._lastBeatPulse < 2e-3) this._lastBeatPulse = 0;
       this._beatCooldown = Math.max(0, this._beatCooldown - safeDt);
       const isMediaPaused = this.mode === "CUSTOM_FILE" && (!this.audioElement || this.audioElement.paused);
       if (!this.analyser || !this.isPlaying || isMediaPaused || !this.ctx || this.ctx.state !== "running" || this.volume <= 1e-3) {
+        this._needsFluxPrime = true;
         const t = performance.now() * 1e-3;
         const breath = 0.19 + 0.05 * Math.sin(t * 1.8);
         const idleRate = 1 - Math.exp(-safeDt * 4);
-        this.energy.bass += (breath - this.energy.bass) * idleRate;
-        this.energy.mid += (breath * 0.85 - this.energy.mid) * idleRate;
-        this.energy.high += (0.14 + 0.06 * Math.cos(t * 2.8) - this.energy.high) * idleRate;
+        this.energy.bass = Math.max(0, Math.min(0.55, this.energy.bass + (breath - this.energy.bass) * idleRate));
+        this.energy.mid = Math.max(0, Math.min(1, this.energy.mid + (breath * 0.85 - this.energy.mid) * idleRate));
+        this.energy.high = Math.max(0, Math.min(1, this.energy.high + (0.14 + 0.06 * Math.cos(t * 2.8) - this.energy.high) * idleRate));
         this.energy.overall = this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.2;
         this.energy.beatPulse = 0;
         return this.energy;
@@ -24693,6 +24700,14 @@
         this._bandBins = this._computeBandBins(this.ctx.sampleRate, this.analyser.fftSize);
       }
       this.analyser.getByteFrequencyData(this.freqData);
+      if (this._needsFluxPrime) {
+        this._prevFreqData.set(this.freqData);
+        this._lowFloor = this._sampleBand(this._bandBins.low).level;
+        this._bodyFloor = this._sampleBand(this._bandBins.body).level;
+        this._needsFluxPrime = false;
+        this.energy.beatPulse = 0;
+        return this.energy;
+      }
       let b = this._sampleBand(this._bandBins.low);
       const lowL = b.level, lowF = b.flux;
       b = this._sampleBand(this._bandBins.body);
@@ -24718,27 +24733,27 @@
       if (onsetStrength > 0.22 && (this._beatCooldown <= 0 || onsetStrength > 0.72 && this._beatCooldown < 0.08)) {
         const hit = Math.min(1, 0.38 + onsetStrength * 0.62);
         if (hit > this._lastBeatPulse) this._lastBeatPulse = hit;
-        this._beatCooldown = 0.2;
+        this._beatCooldown = 0.18;
       }
-      const floorAlpha = 1 - Math.exp(-safeDt / 1.8);
-      this._lowFloor = lowL < this._lowFloor ? lowL : this._lowFloor + (lowL - this._lowFloor) * floorAlpha;
-      this._bodyFloor = bodyL < this._bodyFloor ? bodyL : this._bodyFloor + (bodyL - this._bodyFloor) * floorAlpha;
-      const lowLift = Math.min(1, Math.max(0, (lowL - this._lowFloor * 0.65) * 1.45));
-      const bodyLift = Math.min(1, Math.max(0, (bodyL - this._bodyFloor * 0.65) * 1.45));
-      const rawBass = 0.15 + lowL * 0.24 + lowLift * 0.18 + bodyLift * 0.16;
-      const targetBass = this._softCap(rawBass, 0.42, 0.55);
+      const floorRise = 1 - Math.exp(-safeDt / 2.4);
+      const floorFall = 1 - Math.exp(-safeDt / 0.25);
+      this._lowFloor += (lowL - this._lowFloor) * (lowL < this._lowFloor ? floorFall : floorRise);
+      this._bodyFloor += (bodyL - this._bodyFloor) * (bodyL < this._bodyFloor ? floorFall : floorRise);
+      const lowLift = Math.min(1, Math.max(0, (lowL - this._lowFloor * 0.9) * 2.4));
+      const bodyLift = Math.min(1, Math.max(0, (bodyL - this._bodyFloor * 0.92) * 2.8));
+      const rawBass = 0.15 + lowL * 0.08 + lowLift * 0.36 + bodyLift * 0.48;
+      const targetBass = this._softCap(rawBass, 0.44, 0.55);
       const targetMid = this._softCap(bodyL * 0.52 + midL * 0.48, 0.58, 0.82);
       const shimmer = Math.max(highL, airL * 0.92, midL * 0.68);
       const highFluxBoost = Math.min(1, (highF * 1.2 + midF * 0.55 + airF * 0.75) * 1.2);
       const targetHigh = this._softCap(shimmer * 0.58 + highFluxBoost * 0.28, 0.5, 0.72);
-      const targetPulse = Math.max(this._lastBeatPulse, Math.min(1, onsetStrength * 0.85));
-      const bassAlpha = 1 - Math.exp(-safeDt * (targetBass > this.energy.bass ? 6.8 : 3.2));
+      const bassAlpha = 1 - Math.exp(-safeDt * (targetBass > this.energy.bass ? 7.5 : 3.6));
       const midAlpha = 1 - Math.exp(-safeDt * (targetMid > this.energy.mid ? 9.5 : 4.2));
       const highAlpha = 1 - Math.exp(-safeDt * (targetHigh > this.energy.high ? 10.5 : 4.6));
-      this.energy.bass += (targetBass - this.energy.bass) * bassAlpha;
-      this.energy.mid += (targetMid - this.energy.mid) * midAlpha;
-      this.energy.high += (targetHigh - this.energy.high) * highAlpha;
-      this.energy.beatPulse = Math.max(0, Math.min(1, targetPulse));
+      this.energy.bass = Math.max(0, Math.min(0.55, this.energy.bass + (targetBass - this.energy.bass) * bassAlpha));
+      this.energy.mid = Math.max(0, Math.min(1, this.energy.mid + (targetMid - this.energy.mid) * midAlpha));
+      this.energy.high = Math.max(0, Math.min(1, this.energy.high + (targetHigh - this.energy.high) * highAlpha));
+      this.energy.beatPulse = Math.max(0, Math.min(1, this._lastBeatPulse));
       this.energy.overall = Math.max(0, Math.min(1, this.energy.bass * 0.45 + this.energy.mid * 0.35 + this.energy.high * 0.2));
       return this.energy;
     }
@@ -24811,12 +24826,12 @@
         float isRom = 1.0 - uSkyStyle;
 
         // 1. Calibrated Linear-Light Starry Winter Twilight
-        // Princess (uSkyStyle = 0): deep midnight-sapphire -> dusky indigo-plum -> dusty rose-blush (no magenta)
-        vec3 zenithColRom   = vec3(0.006, 0.011, 0.042);
-        vec3 midHighColRom  = vec3(0.018, 0.018, 0.068);
-        vec3 midSkyColRom   = vec3(0.042, 0.024, 0.074);
-        vec3 horizonColRom  = vec3(0.082, 0.040, 0.068);
-        vec3 nadirColRom    = vec3(0.012, 0.010, 0.032);
+        // Princess (uSkyStyle = 0): deeper velvety midnight-sapphire -> indigo -> dusty rose-blush (no magenta)
+        vec3 zenithColRom   = vec3(0.004, 0.008, 0.034);
+        vec3 midHighColRom  = vec3(0.013, 0.015, 0.056);
+        vec3 midSkyColRom   = vec3(0.032, 0.020, 0.060);
+        vec3 horizonColRom  = vec3(0.078, 0.038, 0.064);
+        vec3 nadirColRom    = vec3(0.010, 0.009, 0.028);
 
         // Natural (uSkyStyle = 1): untouched deep blue night sky
         vec3 zenithColNat   = vec3(0.006, 0.012, 0.048);
@@ -24843,7 +24858,7 @@
             vec3 nebColNat = mix(vec3(0.018, 0.048, 0.11), vec3(0.04, 0.08, 0.16), sin(dir.x * 2.2) * 0.5 + 0.5);
             vec3 nebCol = mix(nebColRom, nebColNat, uSkyStyle);
             float nebFade = smoothstep(-0.04, 0.50, dir.y);
-            sky += nebCol * pow(neb, 2.2) * nebFade * mix(0.46, 0.65, uSkyStyle) * uReveal;
+            sky += nebCol * pow(neb, mix(2.25, 2.1, uSkyStyle)) * nebFade * mix(0.40, 0.65, uSkyStyle) * uReveal;
 
             if (isRom > 0.001 && dir.y > -0.02) {
                 // Tilted diagonal galactic dust ribbon (1 single fbm3 + cheap sin dark rift)
@@ -24871,9 +24886,9 @@
         float auroraMask = smoothstep(0.04, 0.18, dir.y) * smoothstep(0.86, 0.36, dir.y) * smoothstep(0.38, -0.42, dir.z);
         if (auroraMask > 0.001) {
             float ax = atan(dir.x, -dir.z);
-            // Cheap trig warp replaces nested domain-warped FBM for phone fill-rate safety
-            float trigWarp = 0.28 * sin(ax * 2.1 + uTime * 0.13) + 0.16 * cos(ax * 4.7 - uTime * 0.19);
-            float foldWave = fbm3(vec2(ax * 3.2 + trigWarp + uTime * 0.045, uTime * 0.032));
+            // Cheap trig warp replaces nested domain-warped FBM for phone fill-rate safety (princess-only warp)
+            float trigWarp = (0.28 * sin(ax * 2.1 + uTime * 0.13) + 0.16 * cos(ax * 4.7 - uTime * 0.19)) * isRom;
+            float foldWave = fbm3(vec2(ax * mix(3.2, 3.4, uSkyStyle) + trigWarp + uTime * mix(0.045, 0.05, uSkyStyle), uTime * mix(0.032, 0.04, uSkyStyle)));
 
             // Ribbon A: Lower sweeping pleated silk curtain
             float baseA = 0.20 + 0.075 * sin(ax * 2.4 + uTime * 0.11) + 0.055 * foldWave + 0.022 * sin(ax * 5.6 - uTime * 0.17) * isRom;
@@ -24920,10 +24935,11 @@
             vec3 auroraBNat = mix(colVioletNat * 0.9, colIce, 0.55);
 
             vec3 aurora = colA * curtainA * harpShaftsA
-                        + colPearl * lowerHemA * harpShaftsA * 0.26
-                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * mix(0.58, 0.68, uSkyStyle);
+                        + colPearl * lowerHemA * harpShaftsA * 0.30
+                        + mix(auroraBRom, auroraBNat, uSkyStyle) * curtainB * harpShaftsB * mix(0.60, 0.68, uSkyStyle);
 
-            sky += aurora * auroraMask * mix(0.68, 0.78, uSkyStyle) * uReveal;
+            float shimmerRom = 0.90 + 0.10 * sin(uTime * 0.45 + ax * 1.4);
+            sky += aurora * auroraMask * mix(0.72 * shimmerRom, 0.78, uSkyStyle) * uReveal;
         }
 
         // 4. Distant snow-mountain silhouettes (guarded to horizon band \u2014 skips ~85% of pixels!)
@@ -24942,14 +24958,14 @@
             // Faint moonlight snow-crest rim on far ridge (princess-only)
             farMtnColRom += vec3(0.055, 0.042, 0.068) * smoothstep(0.84, 1.0, farH) * isRom;
             vec3 farMtnColNat = mix(vec3(0.028, 0.034, 0.072), vec3(0.055, 0.072, 0.12), farH);
-            sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * 0.68 * uReveal);
+            sky = mix(sky, mix(farMtnColRom, farMtnColNat, uSkyStyle), farMask * mix(0.72, 0.65, uSkyStyle) * uReveal);
 
             float nearMask = smoothstep(nearRidge + 0.004, nearRidge - 0.004, dir.y) * smoothstep(-0.08, -0.01, dir.y);
             float nearH = smoothstep(-0.02, max(0.001, nearRidge), dir.y);
             vec3 nearMtnColRom = mix(vec3(0.016, 0.013, 0.042), vec3(0.040, 0.024, 0.060), nearH);
             nearMtnColRom += vec3(0.042, 0.032, 0.052) * smoothstep(0.86, 1.0, nearH) * isRom;
             vec3 nearMtnColNat = mix(vec3(0.022, 0.028, 0.058), vec3(0.048, 0.058, 0.095), nearH);
-            sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * 0.74 * uReveal);
+            sky = mix(sky, mix(nearMtnColRom, nearMtnColNat, uSkyStyle), nearMask * mix(0.78, 0.72, uSkyStyle) * uReveal);
         }
 
         // Restrained horizon mist (never a flat pink fog)
@@ -24999,8 +25015,8 @@
         vAlpha = uOpacity * vTwinkle;
 
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float px = aSize * (0.88 + 0.18 * vTwinkle) * uPixelRatio * (190.0 / max(1.0, -mvPosition.z));
-        gl_PointSize = clamp(px, 0.9 * uPixelRatio, (aHero > 0.5 ? 15.0 : 6.0) * uPixelRatio);
+        float px = aSize * (0.90 + 0.16 * vTwinkle) * uPixelRatio * (210.0 / max(1.0, -mvPosition.z));
+        gl_PointSize = clamp(px, 2.0 * uPixelRatio, (aHero > 0.5 ? 16.0 : 6.5) * uPixelRatio);
         gl_Position = projectionMatrix * mvPosition;
     }
 `
@@ -25019,21 +25035,22 @@
         float d2 = dot(uv, uv);
         if (d2 > 1.0) discard;
 
-        // Razor-sharp pinpoint core + tight soft halo
-        float core = exp(-d2 * 28.0);
-        float halo = exp(-d2 * 6.0) * 0.24;
+        // Crisp anti-aliased pinpoint core (no sub-pixel vanishing) + tight soft halo
+        float coreExp = vHero > 0.5 ? 18.0 : 10.5;
+        float core = exp(-d2 * coreExp);
+        float halo = exp(-d2 * 3.8) * 0.22;
         float intensity = core + halo;
 
         // Delicate 4-point diffraction sparkle on princess hero stars only
         if (vHero > 0.5) {
             float ax = abs(uv.x);
             float ay = abs(uv.y);
-            float spikeH = exp(-ay * 26.0) * exp(-ax * 3.8);
-            float spikeV = exp(-ax * 26.0) * exp(-ay * 3.8);
-            intensity += (spikeH + spikeV) * (0.28 + 0.18 * vTwinkle);
+            float spikeH = exp(-ay * 18.0) * exp(-ax * 3.2);
+            float spikeV = exp(-ax * 18.0) * exp(-ay * 3.2);
+            intensity += (spikeH + spikeV) * (0.34 + 0.22 * vTwinkle);
         }
 
-        vec3 col = mix(vColor, vec3(1.0), core * 0.55);
+        vec3 col = mix(vColor, vec3(vHero > 0.5 ? 1.15 : 1.02), core * 0.60);
         gl_FragColor = vec4(col, min(1.0, intensity * vAlpha));
     }
 `
@@ -25172,7 +25189,7 @@
         float d2 = dot(uv, uv);
         if (d2 > 1.0) discard;
 
-        float glow = exp(-d2 * 5.2);
+        float glow = exp(-d2 * 4.2);
         gl_FragColor = vec4(vColor, glow * vAlpha);
     }
 `
@@ -25257,7 +25274,7 @@
       const size = 512;
       const cx = size * 0.5;
       const cy = size * 0.5;
-      const moonR = 80;
+      const moonR = 84;
       const canvas = document.createElement("canvas");
       canvas.width = size;
       canvas.height = size;
@@ -25344,14 +25361,14 @@
         mctx.fill();
         mctx.restore();
       }
-      mctx.strokeStyle = isNatural ? "rgba(255, 255, 255, 0.72)" : "rgba(255, 252, 246, 0.78)";
-      mctx.lineWidth = 2.6;
+      mctx.strokeStyle = isNatural ? "rgba(255, 255, 255, 0.86)" : "rgba(255, 253, 248, 0.90)";
+      mctx.lineWidth = 2.8;
       mctx.beginPath();
       mctx.arc(cx, cy, moonR - 1.5, 0, Math.PI * 2);
       mctx.stroke();
-      const cutX = cx + 34;
-      const cutY = cy - 22;
-      const cutR = 70;
+      const cutX = cx + 36;
+      const cutY = cy - 23;
+      const cutR = 73;
       const termGrad = mctx.createRadialGradient(cutX, cutY, cutR * 0.86, cutX, cutY, cutR * 1.16);
       termGrad.addColorStop(0, isNatural ? "rgba(90, 115, 150, 0.55)" : "rgba(120, 96, 118, 0.52)");
       termGrad.addColorStop(0.55, isNatural ? "rgba(130, 155, 190, 0.18)" : "rgba(155, 130, 148, 0.16)");
@@ -25380,7 +25397,7 @@
       });
       this.moonSprite = new Sprite(this.moonMat);
       this.moonSprite.position.copy(MOON_POS);
-      this.moonSprite.scale.set(22, 22, 1);
+      this.moonSprite.scale.set(24, 24, 1);
       this.moonSprite.renderOrder = -13;
       this.group.add(this.moonSprite);
     }
@@ -25676,11 +25693,11 @@
         const u = Math.random();
         const isHero = !isNatural && u > 0.982;
         heroes[i] = isHero ? 1 : 0;
-        sizes[i] = isHero ? 4.8 + Math.random() * 2.8 : 0.85 + Math.pow(u, 3.2) * (isNatural ? 2.1 : 2.6);
+        sizes[i] = isHero ? 6.8 + Math.random() * 3.6 : 1.45 + Math.pow(u, 3) * (isNatural ? 2.4 : 2.9);
         phases[i] = Math.random();
         speeds[i] = 0.8 + Math.random() * 2.4;
         const pick = palette[i % palette.length];
-        const bright = isHero ? 0.95 + Math.random() * 0.18 : 0.42 + Math.pow(u, 0.9) * 0.56;
+        const bright = isHero ? 1 + Math.random() * 0.16 : 0.55 + Math.pow(u, 0.85) * 0.5;
         cols[i * 3] = pick.r * bright;
         cols[i * 3 + 1] = pick.g * bright;
         cols[i * 3 + 2] = pick.b * bright;
@@ -25711,7 +25728,7 @@
     _buildMeteorPool() {
       this.meteorPool = [];
       this.meteorHeadTex = this._createGlowTexture(64, 0.18);
-      const SEGMENTS = 30;
+      const SEGMENTS = 36;
       for (let m = 0; m < 3; m++) {
         const positions = new Float32Array(SEGMENTS * 3);
         const colors = new Float32Array(SEGMENTS * 3);
@@ -25719,7 +25736,7 @@
         const alphas = new Float32Array(SEGMENTS);
         for (let s = 0; s < SEGMENTS; s++) {
           const frac = s / (SEGMENTS - 1);
-          sizes[s] = MathUtils.lerp(1.55, 0.28, Math.pow(frac, 0.72));
+          sizes[s] = MathUtils.lerp(2.1, 0.55, Math.pow(frac, 0.72));
         }
         const geo = new BufferGeometry();
         geo.setAttribute("position", new BufferAttribute(positions, 3));
@@ -25811,6 +25828,10 @@
       this.sleighCooldown = 18.5;
       this.sleighState.active = false;
       this.sleighSprite.visible = false;
+      if (this.sleighTrailAge) {
+        this.sleighTrailAge.fill(99);
+        this.sleighTrailPoints.geometry.attributes.aAge.needsUpdate = true;
+      }
       this.meteorPool.forEach((m) => {
         m.active = false;
         m.streak.visible = false;
@@ -25947,9 +25968,6 @@
   var MAX_SPARKS = 24e3;
   var _tmpStart = new Color();
   var _tmpEnd = new Color();
-  var _tmpMid = new Color();
-  var _tmpTail = new Color();
-  var _tmpTip = new Color("#fffbeb");
   var _tmpFlash = new Color();
   var _tmpTrailGold = new Color("#fde68a");
   var _tmpMuzzle = new Color("#fff4cc");
@@ -26262,14 +26280,18 @@
           dz * maxSpeed * velScale,
           _tmpStart,
           _tmpEnd,
-          (2.25 - frac * 0.92) * sizeScale,
+          (2.8 - frac * 1.05) * sizeScale,
           baseLife * (1 - frac * 0.1),
           drag,
           gravity,
           tw,
-          1 - frac * 0.34
+          1 - frac * 0.3
         );
       }
+    }
+    _spawnBurstFlash(x, y, z, scale, palette) {
+      this._spawnSpark(x, y, z, 0, 0, 0, palette[0], palette[1], 10.5 * scale, 0.22, 0.9, 0, 0, 0.82);
+      this._spawnSpark(x, y, z, 0, 0, 0, palette[1], palette[2], 6.8 * scale, 0.36, 0.9, 0, 0, 0.55);
     }
     _spawnMuzzleGlint(x, y, z, accent) {
       for (let i = 0; i < 5; i++) {
@@ -26355,9 +26377,13 @@
         const baseDz = Math.sin(az) * cosE;
         for (let s = 0; s < 3; s++) {
           const spread = (s - 1) * 0.048;
-          const dx = baseDx + spread * Math.cos(az + 1.57);
-          const dy = baseDy + (s === 1 ? 0.03 : -0.015);
-          const dz = baseDz + spread * Math.sin(az + 1.57);
+          let dx = baseDx + spread * Math.cos(az + 1.57);
+          let dy = baseDy + (s === 1 ? 0.03 : -0.015);
+          let dz = baseDz + spread * Math.sin(az + 1.57);
+          const invLen = 1 / (Math.hypot(dx, dy, dz) || 1);
+          dx *= invLen;
+          dy *= invLen;
+          dz *= invLen;
           this._spawnLightSpoke(
             x,
             y,
@@ -26369,7 +26395,7 @@
             palette[0],
             palette[1],
             palette[2],
-            scale * (s === 1 ? 1.22 : 0.96),
+            scale * (s === 1 ? 1.24 : 0.98),
             2.65 + Math.random() * 0.25,
             7.8,
             0.986,
@@ -26378,6 +26404,22 @@
             s === 1
           );
         }
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          baseDx * 18.4 * scale,
+          baseDy * 18.4 * scale,
+          baseDz * 18.4 * scale,
+          palette[0],
+          palette[3],
+          2.9 * scale,
+          2.85,
+          0.986,
+          7.6,
+          1.55 + Math.random(),
+          0.95
+        );
       }
       for (let c = 0; c < 18; c++) {
         const ang = c / 18 * Math.PI * 2;
@@ -26587,6 +26629,55 @@
           5,
           0.42,
           i % 4 === 0
+        );
+      }
+    }
+    // Crisp tilted hollow strobe halo + tiny contrasting core
+    _spawnDisneyRing(x, y, z, scale, palette) {
+      const ringSpokes = Math.floor(64 * Math.min(scale, 1.28));
+      _tmpEuler.set(0.32 + (Math.random() - 0.5) * 0.35, 0, (Math.random() - 0.5) * 0.55);
+      for (let i = 0; i < ringSpokes; i++) {
+        const ang = i / ringSpokes * Math.PI * 2;
+        _tmpVec.set(Math.cos(ang), Math.sin(ang), 0).applyEuler(_tmpEuler);
+        this._spawnLightSpoke(
+          x,
+          y,
+          z,
+          _tmpVec.x,
+          _tmpVec.y,
+          _tmpVec.z,
+          15.4 * scale,
+          palette[0],
+          palette[1],
+          palette[2],
+          scale * 1.02,
+          2.65 + Math.random() * 0.2,
+          1.45,
+          0.986,
+          5,
+          0.34,
+          i % 2 === 0
+        );
+      }
+      for (let c = 0; c < 14; c++) {
+        const u = (c + 0.5) / 14;
+        const ph = Math.acos(1 - 2 * u);
+        const th = c * 2.399963;
+        this._spawnSpark(
+          x,
+          y,
+          z,
+          Math.sin(ph) * Math.cos(th) * 4.5 * scale,
+          Math.cos(ph) * 4.5 * scale,
+          Math.sin(ph) * Math.sin(th) * 4.5 * scale,
+          palette[0],
+          palette[3],
+          2.2 * scale,
+          1.85,
+          0.978,
+          1.2,
+          1.5 + Math.random(),
+          0.95
         );
       }
     }
@@ -26833,41 +26924,41 @@
       const q = (delay, sx, ty, type, scale, pal, tz = -21, tx = null, dur = null) => {
         this._queueGroundBurst(delay, sx, ty, type, scale, pal, tz, tx, dur);
       };
-      q(0.8, -16, 12.8, "PEONY", 0.96, 2, -21, -18, 0.94);
-      q(2.6, 16, 13.8, "WILLOW", 1, 0, -21, 18, 1);
-      q(4.6, -17, 14.5, "PALM", 0.98, 3, -22, -20, 1.02);
-      q(6.5, 15, 13.6, "CHRYSANTHEMUM", 0.98, 5, -20, 17, 0.98);
-      q(7.85, -14, 13.8, "PEONY", 1.02, 4, -20, -15, 0.94);
-      q(7.92, 14, 13.8, "PEONY", 1.02, 6, -20, 15, 0.94);
-      q(8.8, 0, 18.2, "CROWN", 1.04, 0, -21, 0, 1.08);
+      q(0.8, -12, 12.8, "PEONY", 0.98, 2, -21, -13.2, 0.94);
+      q(2.6, 12.5, 14, "WILLOW", 1.02, 0, -21, 14, 1);
+      q(4.6, -13, 14.8, "PALM", 1, 3, -22, -14.5, 1.02);
+      q(6.5, 13.5, 13.8, "RING", 1, 5, -20, 15, 0.98);
+      q(7.85, -13, 14, "PEONY", 1.04, 4, -20, -14.2, 0.94);
+      q(7.92, 13, 14, "CHRYSANTHEMUM", 1.04, 6, -20, 14.2, 0.94);
+      q(8.8, 0, 18.2, "CROWN", 1.06, 0, -21, 0, 1.08);
     }
     // 4-beat choreographed finale across 0.0..6.2s (fits showDuration = 8s), all rising from snow (y = -12.2)
     _scheduleSyncedFinale() {
       const q = (delay, sx, ty, type, scale, pal, tz = -20, tx = null, dur = null) => {
         this._queueGroundBurst(delay, sx, ty, type, scale, pal, tz, tx, dur);
       };
-      q(0, -14, 13, "PALM", 1.08, 0, -20, -17, 0.88);
-      q(0.05, 14, 13, "PALM", 1.08, 0, -20, 17, 0.88);
-      q(0.38, -18, 14.2, "PEONY", 1.08, 3, -21, -21, 0.94);
-      q(0.43, 18, 14.2, "PEONY", 1.08, 2, -21, 21, 0.94);
-      q(1.55, -15, 15.2, "CHRYSANTHEMUM", 1.12, 5, -20, -16, 0.98);
-      q(1.7, 15, 15.2, "CHRYSANTHEMUM", 1.12, 4, -20, 16, 0.98);
-      q(2.05, -19, 16, "CROWN", 1.06, 6, -22, -21, 1.02);
-      q(2.12, 19, 16, "CROWN", 1.06, 1, -22, 21, 1.02);
-      q(3.2, -14, 16.4, "WILLOW", 1.18, 0, -20, -15, 1.04);
-      q(3.25, 14, 16.4, "WILLOW", 1.18, 0, -20, 15, 1.04);
+      q(0, -13, 13, "PALM", 1.08, 0, -20, -15, 0.88);
+      q(0.05, 13, 13, "PALM", 1.08, 0, -20, 15, 0.88);
+      q(0.38, -16, 14.4, "PEONY", 1.08, 3, -21, -18.5, 0.94);
+      q(0.43, 16, 14.4, "PEONY", 1.08, 2, -21, 18.5, 0.94);
+      q(1.55, -13.5, 15.2, "CHRYSANTHEMUM", 1.12, 5, -20, -14.8, 0.98);
+      q(1.7, 13.5, 15.2, "RING", 1.12, 4, -20, 14.8, 0.98);
+      q(2.05, -17, 16, "CROWN", 1.08, 6, -22, -18.8, 1.02);
+      q(2.12, 17, 16, "CROWN", 1.08, 1, -22, 18.8, 1.02);
+      q(3.2, -13, 16.4, "WILLOW", 1.18, 0, -20, -14.2, 1.04);
+      q(3.25, 13, 16.4, "WILLOW", 1.18, 0, -20, 14.2, 1.04);
       q(3.55, 0, 18.6, "HEART", 1.18, 2, -20, 0, 1.12);
-      q(3.85, -20, 14.4, "PEONY", 1.08, 7, -21, -22, 0.96);
-      q(3.9, 20, 14.4, "PEONY", 1.08, 3, -21, 22, 0.96);
+      q(3.85, -17.5, 14.4, "PEONY", 1.08, 7, -21, -19.2, 0.96);
+      q(3.9, 17.5, 14.4, "RING", 1.08, 3, -21, 19.2, 0.96);
       q(5.05, -12, 14.6, "PALM", 1.12, 1, -19, -13, 0.94);
       q(5.1, 12, 14.6, "PALM", 1.12, 1, -19, 13, 0.94);
-      q(5.3, -19, 16.2, "RAINBOW", 1.14, 0, -22, -22, 1.02);
-      q(5.35, 19, 16.2, "RAINBOW", 1.14, 0, -22, 22, 1.02);
-      q(5.55, -15, 17.2, "WILLOW", 1.2, 0, -21, -17, 1.06);
-      q(5.6, 15, 17.2, "WILLOW", 1.2, 0, -21, 17, 1.06);
+      q(5.3, -16.5, 16.2, "RAINBOW", 1.14, 0, -22, -18.8, 1.02);
+      q(5.35, 16.5, 16.2, "RAINBOW", 1.14, 0, -22, 18.8, 1.02);
+      q(5.55, -14, 17.2, "WILLOW", 1.2, 0, -21, -15.8, 1.06);
+      q(5.6, 14, 17.2, "WILLOW", 1.2, 0, -21, 15.8, 1.06);
       q(5.82, 0, 18.4, "CROWN", 1.18, 2, -20, 0, 1.12);
-      q(6.15, -9, 18, "WILLOW", 1.14, 1, -22, -10, 1.08);
-      q(6.2, 9, 18, "WILLOW", 1.14, 1, -22, 10, 1.08);
+      q(6.15, -8.5, 18, "WILLOW", 1.14, 1, -22, -9.5, 1.08);
+      q(6.2, 8.5, 18, "WILLOW", 1.14, 1, -22, 9.5, 1.08);
     }
     triggerGrandVolley() {
       if (this.style === "disney") {
@@ -26893,7 +26984,7 @@
       let type;
       let paletteIdx;
       if (this.style === "disney") {
-        const types = ["WILLOW", "PEONY", "PALM", "CHRYSANTHEMUM", "CROWN", "RAINBOW"];
+        const types = ["WILLOW", "PEONY", "PALM", "CHRYSANTHEMUM", "CROWN", "RING", "RAINBOW"];
         type = preferHeart ? "HEART" : types[Math.floor(Math.random() * types.length)];
         paletteIdx = preferHeart ? Math.random() < 0.7 ? 2 : 7 : Math.floor(Math.random() * DISNEY_PALETTES.length);
       } else {
@@ -26960,6 +27051,7 @@
           this._spawnRisingComet(x, y, z, (Math.random() - 0.5) * 0.7, 0.92, -0.05, 16, scale, "gold");
           return;
         }
+        this._spawnBurstFlash(x, y, z, scale, type === "RAINBOW" ? DISNEY_PALETTES[0] : palette);
         if (type === "WILLOW") {
           this._spawnDisneyWillow(x, y, z, scale, palette);
           return;
@@ -26982,6 +27074,10 @@
         }
         if (type === "CROWN") {
           this._spawnDisneyCrown(x, y, z, scale, palette);
+          return;
+        }
+        if (type === "RING") {
+          this._spawnDisneyRing(x, y, z, scale, palette);
           return;
         }
         if (type === "RAINBOW") {
@@ -27141,9 +27237,9 @@
           const startZ = -19 - Math.random() * 12;
           const targetY = 8.5 + Math.random() * 10.5;
           const disney = this.style === "disney";
-          const types = disney ? ["WILLOW", "PEONY", "PALM", "HEART", "CROWN", "CHRYSANTHEMUM", "RAINBOW"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
+          const types = disney ? ["WILLOW", "PEONY", "PALM", "HEART", "CROWN", "RING", "CHRYSANTHEMUM", "RAINBOW"] : ["PEONY", "RAINBOW", "HEART", "CROWN"];
           const type = types[Math.floor(Math.random() * types.length)];
-          const ambStartX = disney ? side * (13.5 + Math.random() * 10.5) : startX;
+          const ambStartX = disney ? side * (12.5 + Math.random() * 6.5) : startX;
           const ambStartZ = disney ? -19 - Math.random() * 6 : startZ;
           const ambTargetY = disney ? type === "HEART" ? 17.8 + Math.random() * 1.4 : 12.2 + Math.random() * 6 : targetY;
           this.launchRocket({
@@ -27167,10 +27263,13 @@
         const p = Math.min(1, r.age / r.duration);
         const ease = 1 - Math.pow(1 - p, 1.85);
         const prevX = r.x, prevY = r.y, prevZ = r.z;
-        r.x = MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * 8 + r.wobbleSeed) * 0.28 * (1 - p);
+        const isDisney = this.style === "disney";
+        const wobbleAmp = isDisney ? r.type === "PALM" || r.type === "CROWN" || r.type === "RING" ? 0.42 : r.type === "HEART" ? 0.08 : 0.24 : 0.28;
+        const wobbleFreq = isDisney ? r.type === "PALM" || r.type === "RING" ? 13 : 8.5 : 8;
+        r.x = MathUtils.lerp(r.sx, r.tx, ease) + Math.sin(p * wobbleFreq + r.wobbleSeed) * wobbleAmp * (1 - p);
         r.y = MathUtils.lerp(r.sy, r.ty, ease);
         r.z = MathUtils.lerp(r.sz, r.tz, ease);
-        const trailCount = this.style === "disney" ? 8 : 3;
+        const trailCount = isDisney ? 8 : 3;
         for (let k = 0; k < trailCount; k++) {
           const f = k / trailCount;
           const sx = MathUtils.lerp(prevX, r.x, f);
@@ -27185,12 +27284,30 @@
             (Math.random() - 0.5) * 0.65,
             _tmpTrailGold,
             r.palette[1],
-            (this.style === "disney" ? 3.1 : 1.25) * Math.max(0.75, r.scale),
-            (this.style === "disney" ? 0.88 : 0.3) + Math.random() * 0.18,
+            (isDisney ? 3.2 : 1.25) * Math.max(0.75, r.scale),
+            (isDisney ? 0.88 : 0.3) + Math.random() * 0.18,
             0.96,
             1.2,
             0.35,
             0.95
+          );
+        }
+        if (isDisney) {
+          this._spawnSpark(
+            r.x,
+            r.y,
+            r.z,
+            0,
+            -0.3,
+            0,
+            _tmpMuzzle,
+            r.palette[0],
+            4.4 * Math.max(0.75, r.scale),
+            0.12,
+            0.92,
+            0,
+            0.6,
+            1
           );
         }
         if (p >= 1) {
@@ -27395,7 +27512,7 @@
   }
   var CalligraphyAndWandOverlay = class {
     constructor(wandCanvas2, scene2, camera2, audioEngine = null) {
-      this.isPrincess = SITE.id === "princess";
+      this.isPrincess = !!(SITE && SITE.id === "princess" && !SITE.evergreen && !SITE.colorful);
       this.canvas = wandCanvas2;
       this.ctx = wandCanvas2.getContext("2d");
       this.scene = scene2;
@@ -27429,9 +27546,9 @@
       geo.computeVertexNormals();
       this.meshMat = new MeshBasicMaterial({
         map: this.texture,
-        color: this.isPrincess ? new Color(1.12, 1.05, 0.9) : new Color(16777215),
+        color: this.isPrincess ? new Color(1.08, 1.01, 0.84) : new Color(16777215),
         transparent: true,
-        opacity: this.isPrincess ? 0.99 : 0.96,
+        opacity: this.isPrincess ? 1 : 0.96,
         depthWrite: false,
         depthTest: false,
         side: DoubleSide,
@@ -27468,10 +27585,11 @@
       this.canvas.style.width = `${this.width}px`;
       this.canvas.style.height = `${this.height}px`;
       const isPortrait = this.width < this.height;
-      const s = isPortrait ? 1.22 : 1.38;
+      const isMediumLandscape = !isPortrait && this.width <= 1120;
+      const s = isPortrait ? 1.22 : this.isPrincess && isMediumLandscape ? 1.3 : 1.38;
       this.skyMesh.scale.set(s, s, s);
       if (this.isPrincess) {
-        this._baseY = isPortrait ? -11 : this.width <= 1120 ? -9.2 : -9.45;
+        this._baseY = isPortrait ? -12.6 : isMediumLandscape ? -9.85 : -10.35;
       } else {
         this._baseY = isPortrait ? -8.15 : -7.85;
       }
@@ -27498,12 +27616,13 @@
       const sctx = this.sampleCtx;
       sctx.clearRect(0, 0, sw, sh);
       const hasCJK = /[\u4e00-\u9fa5]/.test(this.text);
-      let fontSize = hasCJK ? 118 : 134;
-      const makeFont = (sz) => hasCJK ? `italic 600 ${sz}px "STKaiti", "KaiTi", "Segoe Script", "Georgia", cursive` : this.isPrincess ? `italic 600 ${sz}px "Snell Roundhand", "Segoe Script", "Brush Script MT", "Lucida Handwriting", "Gabriola", "Georgia", cursive` : `italic 600 ${sz}px "Segoe Script", "Brush Script MT", "Snell Roundhand", "Lucida Handwriting", "Gabriola", "Georgia", cursive`;
+      let fontSize = hasCJK ? this.isPrincess ? 124 : 118 : this.isPrincess ? 142 : 134;
+      const makeFont = (sz) => hasCJK ? `italic ${this.isPrincess ? 700 : 600} ${sz}px "STKaiti", "KaiTi", "Segoe Script", "Georgia", cursive` : this.isPrincess ? `italic 700 ${sz}px "Segoe Script", "Snell Roundhand", "Brush Script MT", "Lucida Handwriting", "Georgia", cursive` : `italic 600 ${sz}px "Segoe Script", "Brush Script MT", "Snell Roundhand", "Lucida Handwriting", "Gabriola", "Georgia", cursive`;
       sctx.font = makeFont(fontSize);
       let measured = sctx.measureText(this.text).width;
-      if (measured > sw * 0.86) {
-        fontSize = Math.max(54, Math.floor(fontSize * (sw * 0.86) / measured));
+      const maxWidthRatio = this.isPrincess ? 0.88 : 0.86;
+      if (measured > sw * maxWidthRatio) {
+        fontSize = Math.max(54, Math.floor(fontSize * (sw * maxWidthRatio) / measured));
         sctx.font = makeFont(fontSize);
         measured = sctx.measureText(this.text).width;
       }
@@ -27515,15 +27634,15 @@
       const stepPx = this.isPrincess ? 3 : 4;
       this.glintAnchors = [];
       const crownCx = TEX_W * 0.5;
-      const crownBaseY = this.isPrincess ? 198 : 128;
-      const crownW = this.isPrincess ? 76 : 68;
+      const crownBaseY = this.isPrincess ? 206 : 128;
+      const crownW = this.isPrincess ? 74 : 68;
       const crownPoly = this.isPrincess ? [
         [crownCx - crownW, crownBaseY],
-        [crownCx - crownW * 1.14, crownBaseY - 40],
-        [crownCx - crownW * 0.52, crownBaseY - 14],
-        [crownCx, crownBaseY - 64],
-        [crownCx + crownW * 0.52, crownBaseY - 14],
-        [crownCx + crownW * 1.14, crownBaseY - 40],
+        [crownCx - crownW * 1.12, crownBaseY - 36],
+        [crownCx - crownW * 0.52, crownBaseY - 12],
+        [crownCx, crownBaseY - 56],
+        [crownCx + crownW * 0.52, crownBaseY - 12],
+        [crownCx + crownW * 1.12, crownBaseY - 36],
         [crownCx + crownW, crownBaseY],
         [crownCx - crownW, crownBaseY]
       ] : [
@@ -27552,11 +27671,11 @@
         }
       }
       const crownPearls = this.isPrincess ? [
-        [crownCx - crownW * 1.16, crownBaseY - 47, 4.6],
-        [crownCx - crownW * 0.52, crownBaseY - 22, 3],
-        [crownCx, crownBaseY - 73, 5.4],
-        [crownCx + crownW * 0.52, crownBaseY - 22, 3],
-        [crownCx + crownW * 1.16, crownBaseY - 47, 4.6]
+        [crownCx - crownW * 1.14, crownBaseY - 43, 4.5],
+        [crownCx - crownW * 0.52, crownBaseY - 20, 2.9],
+        [crownCx, crownBaseY - 64, 5.2],
+        [crownCx + crownW * 0.52, crownBaseY - 20, 2.9],
+        [crownCx + crownW * 1.14, crownBaseY - 43, 4.5]
       ] : [
         [crownCx - crownW * 1.14, crownBaseY - 48, 4.4],
         [crownCx, crownBaseY - 70, 4.4],
@@ -27567,9 +27686,9 @@
       }
       if (this.isPrincess) {
         this.glintAnchors.push(
-          { x: crownCx, y: crownBaseY - 73, phase: 0.2, speed: 2.3, size: 22 },
-          { x: crownCx - crownW * 1.16, y: crownBaseY - 47, phase: 2.1, speed: 2.6, size: 15 },
-          { x: crownCx + crownW * 1.16, y: crownBaseY - 47, phase: 4, speed: 2.5, size: 15 }
+          { x: crownCx, y: crownBaseY - 64, phase: 0.2, speed: 2.3, size: 22 },
+          { x: crownCx - crownW * 1.14, y: crownBaseY - 43, phase: 2.1, speed: 2.6, size: 15 },
+          { x: crownCx + crownW * 1.14, y: crownBaseY - 43, phase: 4, speed: 2.5, size: 15 }
         );
       }
       let cursorX = startX;
@@ -27634,7 +27753,7 @@
           this.strokePoints.push({
             x: picked.x * scaleX,
             y: picked.y * scaleY,
-            r: stepPx * (this.isPrincess ? 1.14 : 0.86) * scaleX,
+            r: stepPx * (this.isPrincess ? 1.22 : 0.86) * scaleX,
             jump: isJump
           });
         }
@@ -27731,52 +27850,52 @@
         const u = pt.x / TEX_W;
         if (this.isPrincess) {
           const wave = 0.5 + 0.5 * Math.sin(u * Math.PI * 3 - 0.5);
-          const centerWarmth = Math.exp(-Math.pow((u - 0.5) / 0.24, 2));
-          const cGoldDeep = [242, 186, 68];
-          const cChampagne = [255, 228, 152];
-          const cRoseWhisper = [255, 206, 178];
+          const centerWarmth = Math.exp(-Math.pow((u - 0.5) / 0.28, 2));
+          const cGoldDeep = [235, 172, 42];
+          const cGoldPure = [255, 212, 88];
+          const cChampagne = [255, 234, 150];
           const baseGold = [
-            cGoldDeep[0] + (cChampagne[0] - cGoldDeep[0]) * wave,
-            cGoldDeep[1] + (cChampagne[1] - cGoldDeep[1]) * wave,
-            cGoldDeep[2] + (cChampagne[2] - cGoldDeep[2]) * wave
+            cGoldDeep[0] + (cGoldPure[0] - cGoldDeep[0]) * wave,
+            cGoldDeep[1] + (cGoldPure[1] - cGoldDeep[1]) * wave,
+            cGoldDeep[2] + (cGoldPure[2] - cGoldDeep[2]) * wave
           ];
-          const strokeTint = isFlourish ? lerpRgb([245, 194, 78], [255, 232, 158], wave) : lerpRgb(baseGold, cRoseWhisper, centerWarmth * 0.28);
-          const glowColor = isFlourish ? "rgba(248, 192, 66, 0.86)" : lerpRgba([244, 178, 52], [255, 208, 138], wave * 0.65 + centerWarmth * 0.2, 0.88);
-          ictx.shadowBlur = 5;
-          ictx.shadowColor = "rgba(66, 30, 12, 0.48)";
-          ictx.fillStyle = "rgba(92, 44, 16, 0.34)";
-          ictx.strokeStyle = "rgba(92, 44, 16, 0.34)";
+          const strokeTint = isFlourish ? lerpRgb([240, 182, 54], [255, 224, 122], wave) : lerpRgb(baseGold, cChampagne, centerWarmth * 0.42);
+          const glowColor = isFlourish ? "rgba(245, 180, 42, 0.90)" : lerpRgba([242, 170, 34], [255, 214, 96], wave * 0.65 + centerWarmth * 0.25, 0.92);
+          ictx.shadowBlur = 7;
+          ictx.shadowColor = "rgba(20, 8, 4, 0.78)";
+          ictx.fillStyle = "rgba(42, 18, 8, 0.72)";
+          ictx.strokeStyle = "rgba(42, 18, 8, 0.72)";
           if (prev && !pt.jump) {
-            ictx.lineWidth = pt.r * 2.15;
+            ictx.lineWidth = pt.r * 2.38;
             ictx.beginPath();
-            ictx.moveTo(prev.x, prev.y + 2.4);
-            ictx.lineTo(pt.x, pt.y + 2.4);
+            ictx.moveTo(prev.x, prev.y + 1.8);
+            ictx.lineTo(pt.x, pt.y + 1.8);
             ictx.stroke();
           } else {
             ictx.beginPath();
-            ictx.arc(pt.x, pt.y + 2.4, pt.r * 1.08, 0, Math.PI * 2);
+            ictx.arc(pt.x, pt.y + 1.8, pt.r * 1.18, 0, Math.PI * 2);
             ictx.fill();
           }
-          ictx.shadowBlur = isFlourish ? 14 : 18;
+          ictx.shadowBlur = isFlourish ? 13 : 16;
           ictx.shadowColor = glowColor;
           ictx.fillStyle = strokeTint;
           ictx.strokeStyle = strokeTint;
           if (prev && !pt.jump) {
-            ictx.lineWidth = pt.r * 1.98;
+            ictx.lineWidth = pt.r * 2.02;
             ictx.beginPath();
             ictx.moveTo(prev.x, prev.y);
             ictx.lineTo(pt.x, pt.y);
             ictx.stroke();
           } else {
             ictx.beginPath();
-            ictx.arc(pt.x, pt.y, pt.r * 1.02, 0, Math.PI * 2);
+            ictx.arc(pt.x, pt.y, pt.r * 1.04, 0, Math.PI * 2);
             ictx.fill();
           }
           ictx.shadowBlur = 4;
-          ictx.shadowColor = "rgba(255, 222, 130, 0.9)";
-          ictx.fillStyle = i % 5 === 0 ? "#fffdf0" : "#fff2c6";
+          ictx.shadowColor = "rgba(255, 224, 128, 0.92)";
+          ictx.fillStyle = i % 5 === 0 ? "#fffef4" : "#fff5cc";
           ictx.beginPath();
-          ictx.arc(pt.x - 0.9, pt.y - 1.1, pt.r * 0.56, 0, Math.PI * 2);
+          ictx.arc(pt.x - 0.8, pt.y - 1, pt.r * 0.58, 0, Math.PI * 2);
           ictx.fill();
         } else {
           const glowColor = isFlourish ? "rgba(251, 191, 36, 0.82)" : u < 0.35 ? "rgba(255, 183, 77, 0.85)" : u < 0.68 ? "rgba(255, 110, 180, 0.85)" : "rgba(251, 191, 36, 0.85)";
@@ -27871,7 +27990,7 @@
       this.skyMesh.position.x = Math.sin(camAzimuth * 0.75) * radius * 0.42;
       this.skyMesh.position.z = Math.cos(camAzimuth * 0.45) * radius;
       this.skyMesh.rotation.y = MathUtils.clamp(camAzimuth * 0.65, -0.75, 0.75);
-      this.skyMesh.position.y = this._baseY + Math.sin(elapsed * 1.5) * 0.05;
+      this.skyMesh.position.y = this._baseY + Math.sin(elapsed * 1.5) * (this.isPrincess ? 0.04 : 0.06);
       let activePenTip = null;
       let dirty3D = false;
       if (this.isWriting && this.totalCount > 0) {
@@ -27905,16 +28024,16 @@
           tctx.globalAlpha = this.isCompleted ? this.isPrincess ? 0.93 + 0.06 * Math.sin(elapsed * 2.1) : 0.86 + 0.08 * Math.sin(elapsed * 2.4) : this.isPrincess ? 0.96 : 0.92;
           tctx.drawImage(this.inkCanvas, 0, 0);
           if (this.isPrincess && this.isCompleted) {
-            const cycle = elapsed % 5.4 / 5.4;
+            const cycle = elapsed % 5 / 5;
             if (cycle < 0.42) {
               const sweep = cycle / 0.42;
               const sx = -TEX_W * 0.22 + sweep * (TEX_W * 1.44);
               const bandW = 280;
               const grad = tctx.createLinearGradient(sx - bandW, 0, sx + bandW, TEX_H * 0.55);
               grad.addColorStop(0, "rgba(255, 250, 224, 0)");
-              grad.addColorStop(0.38, "rgba(255, 232, 168, 0.24)");
-              grad.addColorStop(0.5, "rgba(255, 254, 240, 0.56)");
-              grad.addColorStop(0.62, "rgba(255, 224, 178, 0.20)");
+              grad.addColorStop(0.38, "rgba(255, 232, 168, 0.28)");
+              grad.addColorStop(0.5, "rgba(255, 254, 240, 0.62)");
+              grad.addColorStop(0.62, "rgba(255, 224, 158, 0.24)");
               grad.addColorStop(1, "rgba(255, 250, 224, 0)");
               tctx.globalCompositeOperation = "source-atop";
               tctx.globalAlpha = 1;
@@ -28008,7 +28127,7 @@
 
   // js/tree.js
   var TREE_PARTICLE_COUNT = 24e3;
-  var PRINCESS_TREE_PARTICLE_COUNT = 32e3;
+  var PRINCESS_TREE_PARTICLE_COUNT = 34500;
   var GROUND_PARTICLE_COUNT = 950;
   var SNOW_PARTICLE_COUNT = 2800;
   var PIONEER_COUNT = 16;
@@ -28038,16 +28157,16 @@
       // Warm Champagne-Gold accents
       tintD: new Color("#8a4a63"),
       // Deep dusty-rose velvet shadow
-      bloom: 0.45
+      bloom: 0.28
     },
     aurora: {
       name: "\u6781\u5149\u51B0\u7C89\u661F\u5F69",
-      tintA: new Color("#ff2e93"),
+      tintA: new Color("#ff8ec4"),
       tintB: new Color("#38bdf8"),
       // Sakura Pink + Ice-Blue dual tone
       tintC: new Color("#fbbf24"),
       tintD: new Color("#3b0764"),
-      bloom: 0.46
+      bloom: 0.3
     },
     classic: {
       name: "\u73AB\u7470\u7EEF\u7EA2\u938F\u91D1",
@@ -28055,15 +28174,15 @@
       tintB: new Color("#fb7185"),
       tintC: new Color("#f59e0b"),
       tintD: new Color("#4c0519"),
-      bloom: 0.45
+      bloom: 0.28
     },
     rosegold: {
       name: "\u871C\u6843\u7D2B\u7F57\u5170",
-      tintA: new Color("#ec4899"),
+      tintA: new Color("#f7a1c4"),
       tintB: new Color("#c084fc"),
       tintC: new Color("#fdba74"),
       tintD: new Color("#3b0764"),
-      bloom: 0.46
+      bloom: 0.3
     },
     festival: {
       name: "\u7F24\u7EB7\u5F69\u706F",
@@ -28243,15 +28362,17 @@
             float hNorm = clamp((position.y - (-7.6)) / 19.2, 0.0, 1.0);
             float radXZ = length(position.xz);
             float shellR = max(0.8, 8.9 * pow(max(0.05, 1.0 - hNorm * 0.90), 0.85));
-            float radialAO = smoothstep(0.08, 0.92, radXZ / shellR);
-            vec3 outDir = normalize(vec3(position.x, 0.35, position.z) + vec3(0.0001));
+            float radialAO = smoothstep(0.06, 0.90, radXZ / shellR);
+            vec3 outDir = normalize(vec3(position.x, 0.35 + hNorm * 0.25, position.z) + vec3(0.0001));
             float keyLight = 0.5 + 0.5 * dot(outDir, normalize(vec3(0.45, 0.65, 0.60)));
-            depthAO = mix(0.56, 1.18, radialAO * 0.68 + keyLight * 0.32);
-            // Lift princess foliage slightly to compensate for main.js uGlowBoost=0.52 while preserving deep rose shadows
-            baseCol *= mix(0.92, 1.38, depthAO * 0.62);
-            baseCol = mix(baseCol, baseCol * vec3(1.06, 0.96, 1.00), (1.0 - radialAO) * 0.35);
-            // Subtle warm golden key-rim kiss on outer upper tips
-            baseCol = mix(baseCol, uTintC * 1.18, smoothstep(0.62, 1.0, radialAO * keyLight) * (0.14 + hNorm * 0.16));
+            float moonRim = pow(max(0.0, dot(outDir, normalize(vec3(-0.48, 0.52, -0.62)))), 2.0) * radialAO;
+            depthAO = mix(0.46, 1.22, radialAO * 0.66 + keyLight * 0.34);
+            // Lift princess foliage to compensate for main.js uGlowBoost=0.50 while preserving deep rose shadows
+            baseCol *= mix(0.86, 1.44, depthAO * 0.62);
+            baseCol = mix(baseCol, baseCol * vec3(1.06, 0.94, 0.99), (1.0 - radialAO) * 0.42);
+            // Subtle warm golden key-rim kiss on outer upper tips + cool moonstone back-left separation rim
+            baseCol = mix(baseCol, uTintC * 1.22, smoothstep(0.58, 1.0, radialAO * keyLight) * (0.16 + hNorm * 0.18));
+            baseCol = mix(baseCol, vec3(0.76, 0.88, 1.0), moonRim * 0.16);
         }
 
         float lockFlash = exp(-pow((rawP - 0.94) * 14.0, 2.0)) * (1.0 - step(10.3, uAssembleTime));
@@ -28270,7 +28391,7 @@
         vColor = baseCol * uGlowBoost;
         vAlpha = smoothstep(0.0, 0.10, rawP) * flightAlpha;
         vHotCore = hotCore;
-        vNeedleAng = atan(position.y * 0.18, position.x + 0.001) + (aProps.y - 0.5) * 1.15;
+        vNeedleAng = atan(position.z, position.x + 0.0001) + (aProps.y - 0.5) * 1.15;
         vNeedleMask = step(role, 0.4) * landed * (1.0 - max(uMorphScatter, uMorphHeart));
         vRole = (role > 3.5) ? mix(0.0, role, landed * (1.0 - max(uMorphScatter, uMorphHeart))) : role;
         vDepthAO = depthAO;
@@ -28298,14 +28419,13 @@
     void main() {
         if (vAlpha <= 0.005) discard;
         vec2 uv = (gl_PointCoord - vec2(0.5)) * 2.0;
-
-        float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
-        vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
         float orbD = length(uv);
+        if (orbD > 1.0) discard;
 
         // Sakura 5-petal blossom shape (role == 4 in princess mode, only while landed in TREE)
         if (uPrincess > 0.5 && vRole > 3.5) {
-            if (orbD > 1.0) discard;
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
             float ang = atan(ruv.y, ruv.x);
             float petalWave = 0.5 + 0.5 * cos(ang * 5.0);
             // Delicate sakura petal notch at each tip
@@ -28314,18 +28434,19 @@
             float blossomMask = smoothstep(petalR + 0.06, petalR - 0.18, orbD);
             if (blossomMask <= 0.01) discard;
             float center = exp(-orbD * orbD * 18.0);
-            float rimSheen = smoothstep(0.25, petalR, orbD) * 0.24;
-            vec3 stamenCol = vec3(1.0, 0.84, 0.48) * 1.15;
-            vec3 col = mix(vColor * (1.05 + rimSheen), stamenCol, center * 0.55);
+            float rimSheen = smoothstep(0.25, petalR, orbD) * 0.26;
+            vec3 stamenCol = vec3(1.0, 0.84, 0.48) * 1.18;
+            vec3 col = mix(vColor * (1.06 + rimSheen), stamenCol, center * 0.58);
             float peak = max(col.r, max(col.g, col.b));
-            if (peak > 0.92) col *= (0.92 + (peak - 0.92) * 0.40) / peak;
+            if (peak > 0.94) col *= (0.94 + (peak - 0.94) * 0.40) / peak;
             gl_FragColor = vec4(col, min(0.95, blossomMask * vAlpha));
             return;
         }
 
         // Princess fairy-bulb 4-point star sparkle glint on bright twinkle peaks
         if (uPrincess > 0.5 && vRole > 1.5 && vRole < 2.5 && vTwinkle > 0.01) {
-            if (orbD > 1.0) discard;
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
             float core = exp(-orbD * orbD * 10.5);
             float halo = pow(max(0.0, 1.0 - orbD), 2.4) * 0.52;
             float spikeH = exp(-abs(ruv.y) * 14.0) * smoothstep(1.0, 0.05, abs(ruv.x));
@@ -28340,19 +28461,23 @@
         }
 
         // Anisotropic feathered velvet spruce needle spray when in TREE foliage mode, silky orb in HEART/SCATTER!
-        float needleA = length(ruv * vec2(0.76, 1.56));
-        float needleB = length(vec2(ruv.x * 0.90 + ruv.y * 0.54, -ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
-        float needleC = length(vec2(ruv.x * 0.90 - ruv.y * 0.54,  ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
-        float tuftD = min(needleA, min(needleB, needleC));
-        if (uPrincess > 0.5) {
-            // Extra fine 4th & 5th side fronds for velvety layered pine needle silhouettes
-            float needleD = length(vec2(ruv.x * 0.68 + ruv.y * 0.74, -ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
-            float needleE = length(vec2(ruv.x * 0.68 - ruv.y * 0.74,  ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
-            tuftD = min(tuftD, min(needleD, needleE));
+        float d = orbD;
+        if (vNeedleMask > 0.01) {
+            float ca = cos(vNeedleAng), sa = sin(vNeedleAng);
+            vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+            float needleA = length(ruv * vec2(0.76, 1.56));
+            float needleB = length(vec2(ruv.x * 0.90 + ruv.y * 0.54, -ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+            float needleC = length(vec2(ruv.x * 0.90 - ruv.y * 0.54,  ruv.x * 0.54 + ruv.y * 0.90) * vec2(0.88, 1.62));
+            float tuftD = min(needleA, min(needleB, needleC));
+            if (uPrincess > 0.5) {
+                // Extra fine 4th & 5th side fronds for velvety layered pine needle silhouettes
+                float needleD = length(vec2(ruv.x * 0.68 + ruv.y * 0.74, -ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+                float needleE = length(vec2(ruv.x * 0.68 - ruv.y * 0.74,  ruv.x * 0.74 + ruv.y * 0.68) * vec2(1.02, 1.68));
+                tuftD = min(tuftD, min(needleD, needleE));
+            }
+            d = mix(orbD, tuftD, vNeedleMask * (uPrincess > 0.5 ? 0.86 : 0.72));
+            if (d > 1.0) discard;
         }
-
-        float d = mix(orbD, tuftD, vNeedleMask * (uPrincess > 0.5 ? 0.84 : 0.72));
-        if (d > 1.0) discard;
 
         float core = exp(-d * d * (uPrincess > 0.5 ? 5.2 : 6.2));
         float glow = pow(max(0.0, 1.0 - d), 2.15) * (uPrincess > 0.5 ? 0.62 : 0.70);
@@ -28503,19 +28628,26 @@
         if (alpha <= 0.005) discard;
 
         vec3 col;
-        if (uPrincess > 0.5) {
+        if (uEvergreen > 0.5) {
+            // Pure deep spruce green hollows & lit pine crests (zero plum/pink leak on blank evergreen site)
+            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
+            vec3 spruceHollow = uTintD * 0.56 + vec3(0.01, 0.032, 0.018);
+            vec3 pineBody = uTintA * 0.52 + uTintB * 0.26 + uTintD * 0.22;
+            col = mix(spruceHollow, pineBody, tierCrest * (0.78 + 0.22 * tierShade));
+            col = mix(col, uTintC * 0.42 + uTintB * 0.14, smoothstep(0.72, 0.98, hNorm) * 0.28);
+        } else if (uPrincess > 0.5) {
             // Deep dusty-rose velvet interior shadows contrasting luminous sakura crests & warm champagne-gold rim
-            vec3 roseHollow = uTintD * 0.48 + vec3(0.05, 0.015, 0.04);
-            vec3 sakuraVelvet = uTintA * 0.44 + uTintB * 0.16 + uTintD * 0.18;
-            vec3 blushRim = uTintB * 0.58 + uTintC * 0.14;
+            vec3 roseHollow = uTintD * 0.40 + vec3(0.04, 0.012, 0.032);
+            vec3 sakuraVelvet = uTintA * 0.46 + uTintB * 0.18 + uTintD * 0.16;
+            vec3 blushRim = uTintB * 0.62 + uTintC * 0.16;
             float lobeShade = 0.5 + 0.5 * sin(vUv.x * 62.8318 + hNorm * 18.0);
-            float crest = tierCrest * (0.76 + 0.24 * lobeShade);
+            float crest = tierCrest * (0.72 + 0.28 * lobeShade);
             col = mix(roseHollow, sakuraVelvet, crest);
             // Soft velvet Fresnel rim along silhouettes so layered boughs pop against the twilight sky
             float rim = pow(1.0 - facing, 2.2) * tierCrest;
-            col = mix(col, blushRim, rim * 0.42);
+            col = mix(col, blushRim, rim * 0.48);
             // Subtle warm champagne-gold glow near the top star
-            col = mix(col, uTintC * 0.48 + uTintB * 0.18, smoothstep(0.68, 0.98, hNorm) * 0.44);
+            col = mix(col, uTintC * 0.50 + uTintB * 0.18, smoothstep(0.68, 0.98, hNorm) * 0.46);
         } else {
             vec3 plumHollow = uTintD * 0.72 + vec3(0.06, 0.015, 0.12);
             vec3 sakuraBody = uTintA * 0.36 + uTintB * 0.16 + uTintD * 0.24;
@@ -28537,12 +28669,6 @@
             else if (spin < 0.83) bandCol = vec3(0.16, 0.52, 0.36);
             else bandCol = vec3(0.78, 0.36, 0.24);
             col = mix(col, bandCol * 0.70, 0.50);
-        } else if (uEvergreen > 0.5) {
-            float tierShade = 0.5 + 0.5 * sin(hNorm * 9.0 + vUv.x * 4.0);
-            vec3 pineBand = uTintB * 0.55 + uTintA * 0.35;
-            vec3 shadowBand = uTintD * 0.75 + uTintC * 0.15;
-            col = mix(col, mix(shadowBand, pineBand, tierShade), 0.32);
-            col = mix(col, uTintC * 0.35, smoothstep(0.70, 0.98, hNorm) * 0.28);
         }
         gl_FragColor = vec4(col, alpha);
     }
@@ -28758,6 +28884,17 @@
       this.pineCoreMesh = new Mesh(geo, this.pineCoreMat);
       this.pineCoreMesh.position.y = coreBottomY + coreH * 0.5;
       this.pineCoreMesh.renderOrder = 0;
+      this.pineCoreMesh.onBeforeRender = (renderer2) => {
+        if (!renderer2 || typeof renderer2.getPixelRatio !== "function") return;
+        const pr = renderer2.getPixelRatio();
+        if (pr > 0 && pr !== this.pixelRatio) {
+          this.pixelRatio = pr;
+          if (this.treeMaterial) this.treeMaterial.uniforms.uPixelRatio.value = pr;
+          if (this.cometMaterial) this.cometMaterial.uniforms.uPixelRatio.value = pr;
+          if (this.groundMaterial) this.groundMaterial.uniforms.uPixelRatio.value = pr;
+          if (this.snowMaterial) this.snowMaterial.uniforms.uPixelRatio.value = pr;
+        }
+      };
       this.rootGroup.add(this.pineCoreMesh);
     }
     _buildTreeParticles() {
@@ -29117,7 +29254,7 @@
             wD = 0;
             accCol = princessAccents[5];
             accMix = 0.62;
-            baseSize = (0.86 + Math.random() * 0.38) * lowerPlushScale;
+            baseSize = (0.78 + Math.random() * 0.34) * lowerPlushScale;
             role = 0;
           } else if (bough.wNorm > 0.78 && clusterA > 0.02) {
             const crownT = (bough.wNorm - 0.78) / 0.22;
@@ -29127,7 +29264,7 @@
             wD = 0;
             accCol = princessAccents[0];
             accMix = 0.45 + crownT * 0.24;
-            baseSize = (0.86 + Math.random() * 0.4) * lowerPlushScale;
+            baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
             role = 0;
           } else if (clusterA > 0.52 && tipFactor > 0.44) {
             wA = 0.36;
@@ -29136,7 +29273,7 @@
             wD = 0;
             accCol = clusterB > 0.05 ? princessAccents[0] : princessAccents[4];
             accMix = 0.5;
-            baseSize = (0.86 + Math.random() * 0.4) * lowerPlushScale;
+            baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
             role = 0;
           } else if (tipFactor > 0.36) {
             const blushShift = 0.5 + 0.5 * clusterB;
@@ -29144,7 +29281,7 @@
             wB = 0.42 - 0.22 * blushShift;
             wC = 0.04;
             wD = 0.06;
-            baseSize = (0.86 + Math.random() * 0.42) * lowerPlushScale;
+            baseSize = (0.78 + Math.random() * 0.36) * lowerPlushScale;
             role = 0;
           } else {
             wA = 0.26;
@@ -29153,7 +29290,7 @@
             wD = 0.6;
             accCol = princessAccents[6];
             accMix = 0.28;
-            baseSize = (0.84 + Math.random() * 0.38) * lowerPlushScale;
+            baseSize = (0.76 + Math.random() * 0.34) * lowerPlushScale;
             role = 0;
           }
         }
@@ -29271,22 +29408,50 @@
         tPos.setZ(i, z * rootButtress);
       }
       trunkGeo.computeVertexNormals();
-      const trunkMat = new MeshStandardMaterial(this.isPrincess ? {
-        color: 8008776,
-        emissive: 2886936,
-        emissiveIntensity: 0.24,
-        metalness: 0.14,
-        roughness: 0.78,
-        transparent: true,
-        opacity: 0.96
+      let barkBumpTex = null;
+      if (typeof document !== "undefined") {
+        const bCanvas = document.createElement("canvas");
+        bCanvas.width = 128;
+        bCanvas.height = 128;
+        const bCtx = bCanvas.getContext("2d");
+        if (bCtx) {
+          bCtx.fillStyle = "#808080";
+          bCtx.fillRect(0, 0, 128, 128);
+          for (let x = 0; x < 128; x += 2) {
+            const shade = 70 + Math.floor((Math.sin(x * 0.47) * 0.5 + 0.5) * 85 + (Math.sin(x * 1.9) * 0.5 + 0.5) * 40);
+            bCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+            bCtx.fillRect(x, 0, 2, 128);
+          }
+          barkBumpTex = new CanvasTexture(bCanvas);
+          barkBumpTex.wrapS = RepeatWrapping;
+          barkBumpTex.wrapT = RepeatWrapping;
+          barkBumpTex.repeat.set(3, 2);
+        }
+      }
+      const trunkMat = new MeshStandardMaterial(this.evergreen ? {
+        color: 4861467,
+        emissive: 1707784,
+        emissiveIntensity: 0.18,
+        metalness: 0,
+        roughness: 0.88,
+        bumpMap: barkBumpTex,
+        bumpScale: 0.06
+      } : this.isPrincess ? {
+        color: 5908277,
+        emissive: 2361876,
+        emissiveIntensity: 0.22,
+        metalness: 0,
+        roughness: 0.86,
+        bumpMap: barkBumpTex,
+        bumpScale: 0.06
       } : {
         color: 7021622,
         emissive: 3869981,
-        emissiveIntensity: 0.34,
-        metalness: 0.25,
-        roughness: 0.62,
-        transparent: true,
-        opacity: 0.94
+        emissiveIntensity: 0.28,
+        metalness: 0,
+        roughness: 0.86,
+        bumpMap: barkBumpTex,
+        bumpScale: 0.05
       });
       const trunkMesh = new Mesh(trunkGeo, trunkMat);
       trunkMesh.position.y = -12.25 + trunkH * 0.5;
@@ -29320,10 +29485,13 @@
                     if (r > 5.6 || uOpacity <= 0.005) discard;
                     float mask = smoothstep(5.5, 1.6, r);
                     float t = exp(-r * r * 0.14);
-                    // Keep neutral cool winter snow on evergreen so zero lavender/pink leaks onto the blank snowfield
-                    vec3 outerCol = uEvergreen > 0.5 ? vec3(0.32, 0.36, 0.40) : vec3(0.33, 0.33, 0.39);
-                    vec3 innerCol = uEvergreen > 0.5 ? vec3(0.37, 0.41, 0.44) : vec3(0.42, 0.36, 0.40);
+                    // Neutral cool winter snow on evergreen (zero lavender/pink leak); seam-matched with gifts.js on princess
+                    vec3 outerCol = uEvergreen > 0.5 ? vec3(0.32, 0.36, 0.40) : vec3(0.30, 0.29, 0.36);
+                    vec3 innerCol = uEvergreen > 0.5 ? vec3(0.37, 0.41, 0.44) : vec3(0.40, 0.35, 0.39);
                     vec3 rootSnow = mix(outerCol, innerCol, t);
+                    // Soft radial contact-AO shadow directly beneath the trunk root so the tree sits firmly planted
+                    float rootAO = 1.0 - 0.38 * exp(-r * r * 0.68);
+                    rootSnow *= rootAO;
                     gl_FragColor = vec4(rootSnow, mask * 0.88 * uOpacity);
                 }
             `
@@ -29364,8 +29532,8 @@
         uniforms: {
           uTime: { value: 0 },
           uOpacity: { value: 0 },
-          uColA: { value: new Color(this.isPrincess ? "#ff9ec6" : "#ff5da2") },
-          uColB: { value: new Color(this.isPrincess ? "#ffd4e8" : "#ffd6e8") }
+          uColA: { value: new Color(this.evergreen ? "#f5d08a" : this.isPrincess ? "#ff9ec6" : "#ff5da2") },
+          uColB: { value: new Color(this.evergreen ? "#fff4d6" : this.isPrincess ? "#ffd4e8" : "#ffd6e8") }
         },
         transparent: true,
         depthWrite: false,
@@ -29376,7 +29544,7 @@
       const pearlGoldMat = new MeshStandardMaterial(this.isPrincess ? {
         color: 16771491,
         emissive: 12090644,
-        emissiveIntensity: 0.62,
+        emissiveIntensity: 0.52,
         metalness: 0.96,
         roughness: 0.1
       } : {
@@ -29386,10 +29554,16 @@
         metalness: 0.92,
         roughness: 0.12
       });
-      const pearlRoseMat = new MeshStandardMaterial(this.isPrincess ? {
+      const pearlRoseMat = new MeshStandardMaterial(this.evergreen ? {
+        color: 16317180,
+        emissive: 9741240,
+        emissiveIntensity: 0.45,
+        metalness: 0.88,
+        roughness: 0.14
+      } : this.isPrincess ? {
         color: 16766184,
         emissive: 13200274,
-        emissiveIntensity: 0.52,
+        emissiveIntensity: 0.42,
         metalness: 0.86,
         roughness: 0.14
       } : {
@@ -29459,17 +29633,18 @@
       const sphereGeo = new SphereGeometry(0.32, 16, 16);
       const crystalGeo = new OctahedronGeometry(0.35, 0);
       const bowLoopGeo = new TorusGeometry(0.22, 0.058, 8, 16);
+      const bowKnotGeo = new SphereGeometry(0.09, 8, 8);
       const ornMaterials = this.isPrincess ? [
-        // Royal sakura & champagne-gold suite (never cyan/emerald/magenta clash)
-        new MeshStandardMaterial({ color: 16765286, emissive: 9067016, emissiveIntensity: 0.48, metalness: 0.96, roughness: 0.1 }),
+        // Royal sakura & champagne-gold suite with varied finishes (mirror, satin, pearl, matte-rose)
+        new MeshStandardMaterial({ color: 16765286, emissive: 9067016, emissiveIntensity: 0.42, metalness: 0.96, roughness: 0.1 }),
         // Mirror champagne gold
-        new MeshStandardMaterial({ color: 16773314, emissive: 8149528, emissiveIntensity: 0.42, metalness: 0.92, roughness: 0.12 }),
-        // Warm ivory champagne
-        new MeshStandardMaterial({ color: 16757713, emissive: 8008016, emissiveIntensity: 0.36, metalness: 0.84, roughness: 0.16 }),
+        new MeshStandardMaterial({ color: 16773314, emissive: 8149528, emissiveIntensity: 0.36, metalness: 0.9, roughness: 0.18 }),
+        // Warm ivory champagne satin
+        new MeshStandardMaterial({ color: 16757713, emissive: 8008016, emissiveIntensity: 0.32, metalness: 0.78, roughness: 0.24 }),
         // Brushed sakura rose-gold
-        new MeshStandardMaterial({ color: 16766184, emissive: 7223890, emissiveIntensity: 0.34, metalness: 0.8, roughness: 0.14 }),
-        // Soft sakura pearl
-        new MeshStandardMaterial({ color: 16038210, emissive: 7883270, emissiveIntensity: 0.46, metalness: 0.95, roughness: 0.14 })
+        new MeshStandardMaterial({ color: 16766184, emissive: 7223890, emissiveIntensity: 0.3, metalness: 0.42, roughness: 0.22 }),
+        // Soft sakura pearl quartz
+        new MeshStandardMaterial({ color: 16038210, emissive: 7883270, emissiveIntensity: 0.4, metalness: 0.94, roughness: 0.16 })
         // Rich antique gold
       ] : [
         new MeshStandardMaterial({ color: 16638023, emissive: 7884806, emissiveIntensity: 0.55, metalness: 0.95, roughness: 0.12 }),
@@ -29478,15 +29653,20 @@
         new MeshStandardMaterial({ color: 7268279, emissive: 413243, emissiveIntensity: 0.45, metalness: 0.85, roughness: 0.16 }),
         new MeshStandardMaterial({ color: 14202110, emissive: 3868516, emissiveIntensity: 0.52, metalness: 0.9, roughness: 0.12 })
       ];
-      for (let k = 0; k < 72; k++) {
-        const hNorm = 0.03 + k / 72 * 0.89;
+      const ornamentCount = this.isPrincess ? 84 : 72;
+      for (let k = 0; k < ornamentCount; k++) {
+        const u = k / ornamentCount;
+        const hNorm = this.isPrincess ? 0.04 + (1 - Math.sqrt(1 - u * 0.94)) * 0.88 : 0.03 + u * 0.89;
         const y = FOLIAGE_BASE_Y - 0.05 + hNorm * (FOLIAGE_TOP_Y - FOLIAGE_BASE_Y + 0.4);
-        const tierVal = hNorm * 8;
+        const tierVal = hNorm * (this.isPrincess ? WHORLS - 1 : 8);
         const tierFrac = tierVal - Math.floor(tierVal);
-        const flare = 0.72 + 0.36 * Math.pow(1 - tierFrac, 1.35);
-        const r = (FOLIAGE_BASE_R - 0.5) * Math.pow(1 - hNorm, 0.88) * flare + 0.15;
+        const flare = 0.74 + 0.34 * Math.pow(1 - tierFrac, 1.32);
+        let r = (FOLIAGE_BASE_R - 0.45) * Math.pow(1 - hNorm, 0.88) * flare + 0.16;
+        if (this.isPrincess) {
+          r *= 1 + 0.06 * Math.sin(hNorm * Math.PI * 1.15) - 0.03 * Math.pow(hNorm, 1.8);
+        }
         const ang = k * 2.39996 + 0.6;
-        const mat = k % 3 === 0 ? ornMaterials[0] : ornMaterials[k % ornMaterials.length];
+        const mat = this.isPrincess ? k % 3 === 0 ? ornMaterials[0] : k % 5 === 0 ? ornMaterials[4] : ornMaterials[k % ornMaterials.length] : k % 3 === 0 ? ornMaterials[0] : ornMaterials[k % ornMaterials.length];
         let item;
         if (k % 7 === 0) {
           item = new Group();
@@ -29496,7 +29676,7 @@
           const loopR = new Mesh(bowLoopGeo, ornMaterials[2]);
           loopR.position.x = 0.15;
           loopR.rotation.z = -0.45;
-          const knot = new Mesh(new SphereGeometry(0.09, 8, 8), ornMaterials[0]);
+          const knot = new Mesh(bowKnotGeo, ornMaterials[0]);
           item.add(loopL, loopR, knot);
           item.lookAt(Math.cos(ang) * 20, y, Math.sin(ang) * 20);
         } else if (k % 4 === 0) {
@@ -29504,7 +29684,8 @@
         } else {
           item = new Mesh(sphereGeo, mat);
         }
-        const sizeScale = 0.7 + (1 - hNorm) * 0.42;
+        const tierScale = this.isPrincess ? k % 6 === 0 ? 1.24 : k % 3 === 0 ? 0.92 : 0.68 : 1;
+        const sizeScale = (0.72 + (1 - hNorm) * 0.4) * tierScale;
         item.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
         item.scale.setScalar(1e-4);
         this.decorGroup.add(item);
@@ -29512,7 +29693,7 @@
           mesh: item,
           targetScale: sizeScale,
           spin: k % 4 === 0 ? 0.8 + Math.random() * 0.8 : 0,
-          appearDelay: 8.1 + k / 72 * 1.6
+          appearDelay: 8.1 + u * 1.6
         });
       }
     }
@@ -29568,14 +29749,14 @@
       const starMat = new MeshStandardMaterial({
         color: new Color("#fffbeb"),
         emissive: new Color("#fbbf24"),
-        emissiveIntensity: 1.85,
+        emissiveIntensity: this.isPrincess ? 1.52 : 1.85,
         metalness: 0.92,
         roughness: 0.1
       });
       const roseAccentMat = new MeshStandardMaterial({
-        color: new Color(this.isPrincess ? "#ffd4e8" : "#ffd6e8"),
-        emissive: new Color(this.isPrincess ? "#ff9ec6" : "#ff4da6"),
-        emissiveIntensity: this.isPrincess ? 1.35 : 1.65,
+        color: new Color(this.evergreen ? "#fff3c4" : this.isPrincess ? "#ffd4e8" : "#ffd6e8"),
+        emissive: new Color(this.evergreen ? "#f59e0b" : this.isPrincess ? "#ff9ec6" : "#ff4da6"),
+        emissiveIntensity: this.evergreen ? 1.15 : this.isPrincess ? 1.12 : 1.65,
         metalness: 0.85,
         roughness: 0.15
       });
@@ -29596,8 +29777,8 @@
         spike.rotation.set(rx, ry, rz);
         this.topStarGroup.add(spike);
       });
-      const ringMatA = new MeshBasicMaterial({ color: 16639626, transparent: true, opacity: 0.55, blending: AdditiveBlending });
-      const ringMatB = new MeshBasicMaterial({ color: 8246268, transparent: true, opacity: 0.45, blending: AdditiveBlending });
+      const ringMatA = new MeshBasicMaterial({ color: this.isPrincess ? 16765286 : 16639626, transparent: true, opacity: this.isPrincess ? 0.48 : 0.55, depthWrite: false, blending: AdditiveBlending });
+      const ringMatB = new MeshBasicMaterial({ color: this.isPrincess ? 16766184 : 8246268, transparent: true, opacity: this.isPrincess ? 0.36 : 0.45, depthWrite: false, blending: AdditiveBlending });
       this.astroRingA = new Mesh(new TorusGeometry(1.85, 0.024, 8, 64), ringMatA);
       this.astroRingB = new Mesh(new TorusGeometry(2.3, 0.02, 8, 64), ringMatB);
       this.astroRingA.rotation.x = 0.65;
@@ -29796,6 +29977,7 @@
       const resolvedKey = PINK_THEMES[themeKey] ? themeKey : fallbackKey;
       const theme = PINK_THEMES[resolvedKey];
       const isEvergreenTheme = resolvedKey === "evergreen";
+      const isColorfulTheme = resolvedKey === "festival";
       this.treeMaterial.uniforms.uTintA.value.copy(theme.tintA);
       this.treeMaterial.uniforms.uTintB.value.copy(theme.tintB);
       this.treeMaterial.uniforms.uTintC.value.copy(theme.tintC);
@@ -29806,9 +29988,12 @@
         this.pineCoreMat.uniforms.uTintC.value.copy(theme.tintC);
         this.pineCoreMat.uniforms.uTintD.value.copy(theme.tintD);
         this.pineCoreMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+        this.pineCoreMat.uniforms.uColorful.value = isColorfulTheme ? 1 : 0;
+        this.pineCoreMat.uniforms.uPrincess.value = !isEvergreenTheme && !isColorfulTheme ? 1 : 0;
       }
       if (this.godRayMat) {
         this.godRayMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
+        this.godRayMat.uniforms.uPrincess.value = !isEvergreenTheme && !isColorfulTheme ? 1 : 0;
       }
       if (this.snowSkirtMat) {
         this.snowSkirtMat.uniforms.uEvergreen.value = isEvergreenTheme ? 1 : 0;
@@ -30027,17 +30212,18 @@
     `
     float shoreRadius(vec2 xz) {
         float ang = atan(xz.y, xz.x);
-        return 11.10
-             + 0.52 * sin(ang * 3.0 + 0.7)
-             + 0.34 * cos(ang * 5.0 - 1.1)
-             + 0.22 * sin(ang * 2.0 - 0.4);
+        return 11.05
+             + 0.48 * sin(ang * 3.0 + 0.7)
+             + 0.32 * cos(ang * 5.0 - 1.1)
+             + 0.20 * sin(ang * 2.0 - 0.4);
     }
 
     float outerShoreRadius(vec2 xz) {
         float ang = atan(xz.y, xz.x);
-        float base = 32.5 + 4.2 * sin(ang * 2.0 - 0.9) + 2.6 * cos(ang * 3.0 + 1.4);
-        float frontOpen = smoothstep(-2.0, 14.0, xz.y) * (1.0 - 0.45 * smoothstep(14.0, 42.0, abs(xz.x)));
-        return base + frontOpen * 30.0;
+        // Intimate small reflective pond cradling the snow island, slightly wider toward the front camera
+        float base = 22.5 + 3.2 * sin(ang * 2.0 - 0.85) + 2.1 * cos(ang * 3.0 + 1.35) + 1.1 * sin(ang * 4.0 + 0.4);
+        float frontLobe = smoothstep(-3.0, 16.0, xz.y) * (1.0 - 0.55 * smoothstep(10.0, 28.0, abs(xz.x)));
+        return base + frontLobe * 10.5;
     }
 `
   );
@@ -30055,7 +30241,7 @@
     float snowHeight(vec2 xz) {
         float r = length(xz);
         float outerR = outerShoreRadius(xz);
-        float lakeOuterMask = smoothstep(outerR, outerR + 18.0, r);
+        float lakeOuterMask = smoothstep(outerR + 0.8, outerR + 20.0, r);
         float blankOuterMask = smoothstep(7.5, 30.0, r);
         float blankFrontClear = 1.0 - 0.65 * smoothstep(6.0, 14.0, xz.y) * (1.0 - smoothstep(7.0, 15.0, abs(xz.x)));
 
@@ -30065,7 +30251,8 @@
 
         float rawBlank = (h1 + h2) * 0.55 + dune;
         float hBlank = rawBlank * blankOuterMask * blankFrontClear;
-        float hLake = max(0.0, rawBlank + 0.26) * lakeOuterMask;
+        float lakeFrontLow = 1.0 - 0.78 * smoothstep(4.0, 18.0, xz.y) * (1.0 - smoothstep(10.0, 26.0, abs(xz.x)));
+        float hLake = max(0.0, rawBlank + 0.22) * lakeOuterMask * lakeFrontLow;
         return mix(hBlank, hLake, uEnableLake);
     }
 
@@ -30139,39 +30326,44 @@
         // Organic snow-island shoreline & distant snowdrift basin (princess lake only; blank stays pure snowfield)
         float innerR = shoreRadius(xz);
         float outerR = outerShoreRadius(xz);
-        float inLakeInner = smoothstep(innerR - 0.55, innerR + 0.90, r);
-        float inLakeOuter = 1.0 - smoothstep(outerR - 1.40, outerR + 2.00, r);
+        float inLakeInner = smoothstep(innerR - 0.45, innerR + 0.75, r);
+        float inLakeOuter = 1.0 - smoothstep(outerR - 1.10, outerR + 1.60, r);
         float waterMask = inLakeInner * inLakeOuter * uEnableLake;
 
-        float frostRim = (smoothstep(1.30, 0.0, abs(r - innerR)) * (1.0 - waterMask * 0.45)
-                       + smoothstep(1.80, 0.0, abs(r - outerR)) * (1.0 - waterMask * 0.55) * 0.60) * uEnableLake;
+        float distInner = r - innerR;
+        float distOuter = outerR - r;
+        float frostRim = (smoothstep(0.95, 0.0, abs(distInner + 0.12)) * (1.0 - waterMask * 0.55)
+                       + smoothstep(1.25, 0.0, abs(distOuter + 0.15)) * (1.0 - waterMask * 0.60) * 0.72) * uEnableLake;
+        float wetEdge = (smoothstep(0.65, 0.0, abs(distInner - 0.35))
+                      + smoothstep(0.85, 0.0, abs(distOuter - 0.40)) * 0.75) * waterMask;
 
-        // Shared sky horizon/mid/zenith tones (aligned with sky.js)
-        vec3 zenithCol  = mix(vec3(0.006, 0.011, 0.042), vec3(0.006, 0.012, 0.048), uSkyStyle);
-        vec3 midSkyCol  = mix(vec3(0.030, 0.021, 0.071), vec3(0.018, 0.034, 0.100), uSkyStyle);
-        vec3 horizonCol = mix(vec3(0.082, 0.040, 0.068), vec3(0.050, 0.075, 0.140), uSkyStyle);
+        // Shared sky horizon/mid/zenith tones (aligned with sky.js confirmed linear stops)
+        vec3 zenithCol   = mix(vec3(0.006, 0.011, 0.042), vec3(0.006, 0.012, 0.048), uSkyStyle);
+        vec3 upperMidCol = mix(vec3(0.018, 0.018, 0.068), vec3(0.012, 0.024, 0.076), uSkyStyle);
+        vec3 lowerMidCol = mix(vec3(0.042, 0.024, 0.074), vec3(0.024, 0.042, 0.112), uSkyStyle);
+        vec3 horizonCol  = mix(vec3(0.082, 0.040, 0.068), vec3(0.050, 0.075, 0.140), uSkyStyle);
 
         // --- 1. Snowfield & Central Snow-Island ---
         float grain = vnoise(xz * 0.28) * 0.55 + vnoise(xz * 0.78 + 3.1) * 0.45;
         vec3 moonDir = normalize(vec3(-30.0, 36.25, -76.0));
         float moonWrap = clamp(dot(N, moonDir) * 0.62 + 0.48, 0.0, 1.0);
 
-        vec3 shadowSnow = mix(vec3(0.088, 0.092, 0.162), vec3(0.125, 0.145, 0.245), uSkyStyle);
-        vec3 midSnow    = mix(vec3(0.185, 0.184, 0.252), vec3(0.245, 0.258, 0.335), uSkyStyle);
-        vec3 crestSnow  = mix(vec3(0.292, 0.278, 0.338), vec3(0.355, 0.358, 0.415), uSkyStyle);
+        vec3 shadowSnow = mix(vec3(0.086, 0.090, 0.158), vec3(0.125, 0.145, 0.245), uSkyStyle);
+        vec3 midSnow    = mix(vec3(0.182, 0.182, 0.250), vec3(0.245, 0.258, 0.335), uSkyStyle);
+        vec3 crestSnow  = mix(vec3(0.290, 0.278, 0.340), vec3(0.355, 0.358, 0.415), uSkyStyle);
 
         vec3 snowCol = mix(shadowSnow, midSnow, smoothstep(0.12, 0.58, moonWrap));
         snowCol = mix(snowCol, crestSnow, smoothstep(0.52, 0.92, moonWrap + vHillHeight * 0.12 + (grain - 0.5) * 0.16));
 
-        // Smooth transition toward tree.js snowSkirtMesh (r <= 5.5, rootSnow ~ 0.33, 0.33, 0.39) to avoid a disc seam
-        float collarBlend = smoothstep(7.4, 2.0, r) * (1.0 - uSkyStyle);
-        snowCol = mix(snowCol, vec3(0.295, 0.285, 0.350), collarBlend * 0.58);
+        // Smooth transition toward tree.js snowSkirtMesh (r <= 5.5, rootSnow outer ~ 0.33, 0.33, 0.39) to avoid a disc seam
+        float collarBlend = smoothstep(7.8, 2.2, r) * (1.0 - uSkyStyle);
+        snowCol = mix(snowCol, vec3(0.325, 0.320, 0.382), collarBlend * 0.78);
 
         // Warm hearth glow softly illuminating the snow under the tree
         vec3 toTree = vec3(0.0, -7.2, 0.0) - vWorldPos;
         float treeLambert = clamp(dot(N, normalize(toTree)) * 0.6 + 0.4, 0.0, 1.0);
-        float warmPool = exp(-r * r * 0.015) * (0.56 + uAudioBass * 0.12) * treeLambert;
-        vec3 hearthTint = mix(vec3(0.096, 0.048, 0.068), vec3(0.088, 0.068, 0.036), uSkyStyle);
+        float warmPool = exp(-r * r * 0.015) * (0.52 + uAudioBass * 0.12) * treeLambert;
+        vec3 hearthTint = mix(vec3(0.092, 0.048, 0.068), vec3(0.082, 0.064, 0.036), uSkyStyle);
         snowCol += hearthTint * warmPool;
 
         // Sub-pixel diamond-dust ice sparkles on snow
@@ -30187,52 +30379,79 @@
         // Soft sky firework wash on snowdrifts
         snowCol += uFireworkFlash * 0.095 * smoothstep(72.0, 14.0, r);
 
-        // --- 2. Calm Starlight Lake ---
+        // --- 2. Small Calm Reflective Starlight Lake (princess only) ---
         vec3 waterCol = snowCol;
         if (waterMask > 0.002) {
-            float rippleFade = smoothstep(76.0, 15.0, r);
+            float rippleFade = smoothstep(68.0, 14.0, r);
             float epsW = 0.24;
             float w0 = waterRipple(xz, uTime);
             float wx = waterRipple(xz + vec2(epsW, 0.0), uTime) - w0;
             float wz = waterRipple(xz + vec2(0.0, epsW), uTime) - w0;
-            float rippleAmp = 0.030 * (1.0 + uAudioHigh * 0.16) * rippleFade;
+            float rippleAmp = 0.026 * (1.0 + uAudioHigh * 0.14) * rippleFade;
             vec3 Nw = normalize(vec3(-wx / epsW * rippleAmp, 1.0, -wz / epsW * rippleAmp));
 
             vec3 R = reflect(-V, Nw);
             R.y = max(R.y, 0.008);
 
             float ndotv = max(dot(Nw, V), 0.02);
-            float fresnel = 0.06 + 0.56 * pow(1.0 - ndotv, 3.4);
+            float fresnel = 0.08 + 0.62 * pow(1.0 - ndotv, 3.1);
 
-            vec3 deepWater = mix(vec3(0.018, 0.016, 0.046), vec3(0.012, 0.024, 0.056), uSkyStyle);
+            // Deep glossy midnight-indigo water base (never pure black)
+            vec3 deepWater = vec3(0.015, 0.014, 0.042);
 
-            // Reflected sky dome gradient
-            vec3 reflSky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.30, R.y));
-            reflSky = mix(reflSky, zenithCol, smoothstep(0.26, 0.80, R.y));
+            // Reflected sky dome gradient (2-stop mid-sky matching sky.js)
+            vec3 reflSky = mix(horizonCol, lowerMidCol, smoothstep(0.0, 0.18, R.y));
+            reflSky = mix(reflSky, upperMidCol, smoothstep(0.16, 0.42, R.y));
+            reflSky = mix(reflSky, zenithCol, smoothstep(0.38, 0.82, R.y));
 
-            // Soft aurora sheen in reflected back sky
-            float aurBand = smoothstep(0.36, -0.36, R.z) * smoothstep(0.04, 0.24, R.y) * smoothstep(0.60, 0.28, R.y);
-            float aurWave = 0.5 + 0.5 * sin(R.x * 5.2 + w0 * 2.2 + uTime * 0.22);
-            vec3 aurRom = mix(vec3(0.06, 0.19, 0.21), vec3(0.22, 0.10, 0.16), aurWave);
-            aurRom = mix(aurRom, vec3(0.14, 0.09, 0.24), smoothstep(0.22, 0.46, R.y) * 0.55);
-            vec3 aurNat = mix(vec3(0.04, 0.21, 0.16), vec3(0.06, 0.23, 0.29), aurWave);
-            reflSky += mix(aurRom, aurNat, uSkyStyle) * aurBand * 0.42;
+            // Soft aurora sheen in reflected back sky (muted moonstone-teal + sakura-blush + wisteria)
+            float aurBand = smoothstep(0.38, -0.34, R.z) * smoothstep(0.03, 0.22, R.y) * smoothstep(0.58, 0.26, R.y);
+            float aurWave = 0.5 + 0.5 * sin(R.x * 5.0 + w0 * 2.4 + uTime * 0.20);
+            vec3 aurCol = mix(vec3(0.07, 0.18, 0.24), vec3(0.22, 0.11, 0.16), aurWave);
+            aurCol = mix(aurCol, vec3(0.14, 0.09, 0.23), smoothstep(0.20, 0.44, R.y) * 0.55);
+            reflSky += aurCol * aurBand * 0.46;
+
+            // Delicate ripple-distorted reflected star pinpricks
+            vec2 starProj = (R.xz / (R.y + 0.18)) * 18.0 + vec2(wx, wz) * 14.0;
+            vec2 stCell = floor(starProj);
+            vec2 stUv = fract(starProj);
+            float stRnd = hash(stCell);
+            vec2 stJit = vec2(0.22 + 0.56 * stRnd, 0.22 + 0.56 * fract(stRnd * 31.7));
+            float stDot = smoothstep(0.11, 0.0, length(stUv - stJit)) * step(0.90, stRnd);
+            float stTwk = 0.55 + 0.45 * sin(uTime * 2.6 + stRnd * 47.0);
+            reflSky += vec3(0.28, 0.26, 0.34) * stDot * stTwk * rippleFade;
 
             waterCol = mix(deepWater, reflSky, fresnel);
 
-            // Gentle crescent moon glitter path aligned with (-30, 24, -76)
+            // Crescent moon glitter path aligned with (-30, 24, -76)
             vec3 Hm = normalize(V + moonDir);
             float ndothm = max(dot(Nw, Hm), 0.0);
-            float moonSpec = pow(ndothm, 44.0) * 0.095 + pow(ndothm, 260.0) * 0.26 * rippleFade;
-            vec3 moonTint = mix(vec3(0.96, 0.90, 0.95), vec3(0.86, 0.93, 1.0), uSkyStyle);
-            waterCol += moonTint * moonSpec * (0.45 + 0.55 * fresnel);
+            float moonSpec = pow(ndothm, 38.0) * 0.10 + pow(ndothm, 240.0) * 0.28 * rippleFade;
+            waterCol += vec3(0.95, 0.90, 0.95) * moonSpec * (0.45 + 0.55 * fresnel);
 
-            // Soft warm tree glow reflection in near water
-            float treeRefl = exp(-max(0.0, r - innerR) * 0.095) * (0.72 + 0.28 * w0);
-            vec3 treeReflTint = mix(vec3(0.105, 0.052, 0.078), vec3(0.048, 0.088, 0.066), uSkyStyle);
-            waterCol += treeReflTint * treeRefl * (0.55 + uAudioBass * 0.10);
+            // Soft shimmering sakura-tree & golden-star reflection column toward the viewer
+            vec2 camDirXZ = normalize(vec2(cameraPosition.x, cameraPosition.z) + vec2(0.0, 0.0001));
+            float alongTree = dot(xz, camDirXZ);
+            float acrossTree = length(xz - camDirXZ * alongTree);
+            if (alongTree > innerR - 1.5) {
+                float tRefl = clamp((alongTree - innerR) / 14.5, 0.0, 1.0);
+                float coneW = mix(5.8, 1.2, tRefl) + (w0 - 0.5) * 1.4;
+                float horizMask = exp(-(acrossTree * acrossTree) / max(0.8, coneW * coneW * 0.55));
+                float vertMask = (1.0 - smoothstep(0.72, 1.0, tRefl)) * (0.68 + 0.32 * sin(alongTree * 2.8 - uTime * 2.1 + w0 * 4.5));
+                vec3 treeBodyCol = mix(vec3(0.16, 0.082, 0.115), vec3(0.22, 0.135, 0.165), tRefl);
+                waterCol += treeBodyCol * horizMask * vertMask * (0.62 + uAudioBass * 0.12);
 
-            // Dynamic smoothed directional firework burst reflections
+                // Warm champagne-gold top-star shimmer near the tip of the tree reflection
+                float starDist = length(vec2(acrossTree * 0.95, (alongTree - (innerR + 12.6)) * 0.42));
+                float starRefl = exp(-starDist * starDist * 0.95) * (0.65 + 0.35 * sin(uTime * 3.8 + w0 * 6.0));
+                waterCol += vec3(0.28, 0.22, 0.13) * starRefl * rippleFade;
+            }
+
+            // Gentle near-island sakura glow hugging the inner shore
+            float shoreGlow = exp(-max(0.0, distInner) * 0.22) * (0.76 + 0.24 * w0);
+            waterCol += vec3(0.085, 0.044, 0.068) * shoreGlow * (0.55 + uAudioBass * 0.10);
+
+            // Dynamic smoothed directional firework burst reflections (inverted ripple shimmer)
             for (int i = 0; i < ${MAX_BURST_LIGHTS}; i++) {
                 vec3 bCol = uBurstCol[i];
                 if (bCol.r + bCol.g + bCol.b < 0.002) continue;
@@ -30242,27 +30461,32 @@
                 vec3 Lb = toB / distB;
                 vec3 Hb = normalize(V + Lb);
                 float ndothb = max(dot(Nw, Hb), 0.0);
-                float atten = 1.0 / (1.0 + distB * distB * 0.00042);
-                float bSpec = pow(ndothb, 26.0) * 0.18 + pow(ndothb, 145.0) * 0.28 * rippleFade;
-                waterCol += bCol * bSpec * atten * (0.42 + 0.58 * fresnel);
+                float atten = 1.0 / (1.0 + distB * distB * 0.00038);
+                float bSpec = pow(ndothb, 22.0) * 0.22 + pow(ndothb, 120.0) * 0.32 * rippleFade;
+                waterCol += bCol * bSpec * atten * (0.45 + 0.55 * fresnel);
             }
 
             // Subtle ambient firework sky-flash tint on water
-            waterCol += uFireworkFlash * 0.085 * (0.35 + 0.65 * fresnel);
+            waterCol += uFireworkFlash * 0.10 * (0.35 + 0.65 * fresnel);
+
+            // Subtle darker wet-ice shoreline band for crisp land/water separation
+            waterCol *= (1.0 - wetEdge * 0.24);
         }
 
         vec3 col = mix(snowCol, waterCol, waterMask);
 
-        // Delicate frosted-slush shoreline rim
-        vec3 rimCol = mix(vec3(0.24, 0.22, 0.30), vec3(0.24, 0.29, 0.36), uSkyStyle);
-        col = mix(col, rimCol, clamp(frostRim * 0.38, 0.0, 0.38));
+        // Delicate pale frosted-ice rim where snow meets the lake
+        col = mix(col, vec3(0.28, 0.26, 0.34), clamp(frostRim * 0.44, 0.0, 0.44));
 
         // Seamless misty horizon dissolve into the night sky
         float horizonFade = smoothstep(78.0, 24.0, r);
         col = mix(horizonCol, col, smoothstep(70.0, 22.0, r));
 
-        // Clamp safely below UnrealBloomPass threshold to prevent whiteout/flicker
-        col = clamp(col, vec3(0.0), vec3(0.50));
+        // Subtle screen-space dither to prevent 8-bit banding across dark lake/snow gradients
+        col += (hash(gl_FragCoord.xy + fract(uTime * 0.07)) - 0.5) / 255.0;
+
+        // Clamp strictly below UnrealBloomPass threshold to prevent whiteout/flicker
+        col = clamp(col, vec3(0.0), vec3(0.48));
         gl_FragColor = vec4(col, clamp(horizonFade * uFade * 0.98, 0.0, 1.0));
     }
 `
@@ -30291,10 +30515,10 @@
         vec2 q = abs(p) - uHalfSize;
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
 
-        float core = smoothstep(0.075 + uLift * 0.12, -0.04, d) * (0.60 - uLift * 0.26);
-        float penumbra = exp(-max(0.0, d) * (7.2 - uLift * 2.4)) * (0.28 - uLift * 0.10);
-        float edgeMask = smoothstep(0.50, 0.32, max(abs(p.x), abs(p.y)));
-        float alpha = clamp((core + penumbra) * edgeMask * uOpacity, 0.0, 0.72);
+        float core = smoothstep(0.075 + uLift * 0.12, -0.04, d) * (0.68 - uLift * 0.28);
+        float penumbra = exp(-max(0.0, d) * (6.8 - uLift * 2.2)) * (0.32 - uLift * 0.12);
+        float edgeMask = smoothstep(0.50, 0.30, max(abs(p.x), abs(p.y)));
+        float alpha = clamp((core + penumbra) * edgeMask * uOpacity, 0.0, 0.78);
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(uShadowCol, alpha);
     }
@@ -30342,14 +30566,37 @@
   }
   function createBowTailGeo() {
     const curve = new CatmullRomCurve3([
-      new Vector3(0, 0.02, 0),
-      new Vector3(0.06, 0.04, 0.14),
-      new Vector3(0.11, 0.01, 0.3),
-      new Vector3(0.14, -0.035, 0.42)
+      new Vector3(0, 0.025, 0),
+      new Vector3(0.07, 0.05, 0.16),
+      new Vector3(0.13, 0.015, 0.34),
+      new Vector3(0.16, -0.055, 0.48)
     ]);
-    const geo = new TubeGeometry(curve, 12, 0.042, 6, false);
+    const geo = new TubeGeometry(curve, 14, 0.044, 6, false);
     geo.scale(1, 0.24, 1);
     return geo;
+  }
+  function createRibbonSatinTexture() {
+    const size = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#909090";
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 2) {
+      ctx.fillStyle = y % 4 === 0 ? "#a8a8a8" : "#7c7c7c";
+      ctx.fillRect(0, y, size, 1);
+    }
+    ctx.fillStyle = "#e0e0e0";
+    for (let y = 2; y < size; y += 6) {
+      ctx.fillRect(3, y, 2, 3);
+      ctx.fillRect(size - 5, y, 2, 3);
+    }
+    const tex = new CanvasTexture(canvas);
+    tex.wrapS = RepeatWrapping;
+    tex.wrapT = RepeatWrapping;
+    tex.repeat.set(1, 4);
+    return tex;
   }
   function createPaperGrainTexture() {
     const size = 128;
@@ -30584,13 +30831,13 @@
         { boxHex: "#6c5b7b", accHex: "#ede3f5", ribCol: 15979957, tissueCol: 16249340, pattern: "diamond" },
         { boxHex: "#5b8291", accHex: "#e6f2f5", ribCol: 16245166, tissueCol: 15923707, pattern: "blossom" }
       ] : [
-        { boxHex: "#f2a7c0", accHex: "#fff3e2", ribCol: 15978890, tissueCol: 16774391, pattern: "pinstripe" },
-        { boxHex: "#6e9ab0", accHex: "#e9f4f8", ribCol: 16314853, tissueCol: 15923451, pattern: "stars" },
-        { boxHex: "#f5eadf", accHex: "#e2a3b7", ribCol: 14254748, tissueCol: 16775410, pattern: "dots" },
-        { boxHex: "#c46c86", accHex: "#fce4ec", ribCol: 16177308, tissueCol: 16773365, pattern: "tartan" },
-        { boxHex: "#9d8ec4", accHex: "#f1ebff", ribCol: 16375014, tissueCol: 16184063, pattern: "stripes" },
-        { boxHex: "#e5be9e", accHex: "#fff5eb", ribCol: 16577768, tissueCol: 16775151, pattern: "diamond" },
-        { boxHex: "#e08ca6", accHex: "#ffeaf1", ribCol: 14412542, tissueCol: 16773878, pattern: "blossom" }
+        { boxHex: "#f4b0c7", accHex: "#fff6e8", ribCol: 16110727, tissueCol: 16774391, pattern: "pinstripe" },
+        { boxHex: "#4f7d96", accHex: "#e6f3f8", ribCol: 16446438, tissueCol: 15923451, pattern: "stars" },
+        { boxHex: "#f7eee4", accHex: "#d88ca5", ribCol: 13923987, tissueCol: 16775410, pattern: "dots" },
+        { boxHex: "#9e4260", accHex: "#fce6ee", ribCol: 16177298, tissueCol: 16773365, pattern: "tartan" },
+        { boxHex: "#7f6ea8", accHex: "#f2ecff", ribCol: 16440550, tissueCol: 16184063, pattern: "stripes" },
+        { boxHex: "#dfb28d", accHex: "#fff6ec", ribCol: 16643300, tissueCol: 16775151, pattern: "diamond" },
+        { boxHex: "#5c8c8a", accHex: "#e8f5f4", ribCol: 16045453, tissueCol: 15923704, pattern: "blossom" }
       ];
       const layout = [
         { x: -4.35, z: 4.2, w: 1.5, h: 1.18, d: 1.46, rotY: 0.42 },
@@ -30602,6 +30849,7 @@
         { x: 0, z: -5.5, w: 1.4, h: 1.22, d: 1.4, rotY: 3.05 }
       ];
       const grainTex = createPaperGrainTexture();
+      const satinTex = createRibbonSatinTexture();
       const shadowGeo = new PlaneGeometry(1, 1);
       shadowGeo.rotateX(-Math.PI / 2);
       const shadowCol = this.isNaturalSky ? new Color(0.025, 0.038, 0.082) : new Color(0.035, 0.022, 0.078);
@@ -30612,6 +30860,7 @@
       const tagCardGeo = new BoxGeometry(0.24, 0.014, 0.145);
       const tagEyeletGeo = new TorusGeometry(0.02, 6e-3, 6, 10);
       tagEyeletGeo.rotateX(Math.PI / 2);
+      const tagCordGeo = new CylinderGeometry(5e-3, 5e-3, 1, 4);
       const tagCardMat = new MeshStandardMaterial({
         color: 16512490,
         emissive: 3878692,
@@ -30629,7 +30878,8 @@
       const creviceMat = new MeshBasicMaterial({
         color: 1445663,
         transparent: true,
-        opacity: 0.48
+        opacity: 0.52,
+        depthWrite: false
       });
       const linerMat = new MeshStandardMaterial({
         color: 2365227,
@@ -30651,15 +30901,18 @@
           bumpMap: grainTex,
           bumpScale: 0.012,
           emissive: new Color(pal.boxHex),
-          emissiveIntensity: this.isPrincess ? 0.08 : 0.11,
+          emissiveIntensity: this.isPrincess ? 0.09 : 0.12,
           metalness: 0.08,
           roughness: 0.64
         });
         const ribbonMat = new MeshStandardMaterial({
           color: pal.ribCol,
+          roughnessMap: satinTex,
+          bumpMap: satinTex,
+          bumpScale: 8e-3,
           emissive: pal.ribCol,
-          emissiveIntensity: 0.26,
-          metalness: 0.36,
+          emissiveIntensity: 0.25,
+          metalness: 0.34,
           roughness: 0.28
         });
         const bodyMesh = new Mesh(createRoundedBoxGeo(sp.w, sp.h, sp.d, 0.055), boxMat);
@@ -30716,14 +30969,14 @@
         lRib2.userData.giftIndex = idx;
         lidPivot.add(lRib1, lRib2);
         const bowGroup = new Group();
-        bowGroup.position.set(0, lidH + 0.03, sp.d * 0.5);
-        const bowScale = sp.w * 0.96;
+        bowGroup.position.set(0, lidH + 0.032, sp.d * 0.5);
+        const bowScale = sp.w * 1.08;
         bowGroup.scale.setScalar(bowScale);
         const loopConfigs = [
-          { ry: 0.18, rz: 0.04, sx: 1.05, sy: 1.05 },
-          { ry: Math.PI - 0.18, rz: 0.04, sx: 1.05, sy: 1.05 },
-          { ry: -0.48, rz: 0.22, sx: 0.78, sy: 0.92 },
-          { ry: Math.PI + 0.48, rz: 0.22, sx: 0.78, sy: 0.92 }
+          { ry: 0.18, rz: 0.04, sx: 1.06, sy: 1.12 },
+          { ry: Math.PI - 0.18, rz: 0.04, sx: 1.06, sy: 1.12 },
+          { ry: -0.48, rz: 0.22, sx: 0.8, sy: 0.98 },
+          { ry: Math.PI + 0.48, rz: 0.22, sx: 0.8, sy: 0.98 }
         ];
         for (const lc of loopConfigs) {
           const loop = new Mesh(bowLoopGeo, ribbonMat);
@@ -30746,13 +30999,21 @@
         bowGroup.add(tailL, tailR);
         lidPivot.add(bowGroup);
         const tagGroup = new Group();
-        tagGroup.position.set(sp.w * 0.24, lidH + 0.018, sp.d * 0.66);
+        tagGroup.position.set(sp.w * 0.25, lidH + 0.02, sp.d * 0.67);
         tagGroup.rotation.set(0.04, -0.52, -0.02);
         const tagCard = new Mesh(tagCardGeo, tagCardMat);
         const tagEyelet = new Mesh(tagEyeletGeo, tagGoldMat);
         tagEyelet.position.set(-0.085, 8e-3, 0);
         tagGroup.add(tagCard, tagEyelet);
         lidPivot.add(tagGroup);
+        const cordStart = new Vector3(0, lidH + 0.06, sp.d * 0.5);
+        const cordEnd = new Vector3(sp.w * 0.18, lidH + 0.028, sp.d * 0.63);
+        const cordDir = new Vector3().subVectors(cordEnd, cordStart);
+        const cordMesh = new Mesh(tagCordGeo, tagGoldMat);
+        cordMesh.position.copy(cordStart).addScaledVector(cordDir, 0.5);
+        cordMesh.scale.set(1, cordDir.length(), 1);
+        cordMesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), cordDir.normalize());
+        lidPivot.add(cordMesh);
         const pad = 1.5;
         const sw = sp.w + pad;
         const sd = sp.d + pad;
@@ -30796,6 +31057,17 @@
         const innerCore = new Mesh(new SphereGeometry(sp.w * 0.24, 12, 12), coreMat);
         innerCore.position.set(0, sp.h * 0.34, 0);
         root.add(innerCore);
+        const mouthGlowMat = new MeshBasicMaterial({
+          color: 16770206,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          blending: AdditiveBlending
+        });
+        const mouthGlow = new Mesh(shadowGeo, mouthGlowMat);
+        mouthGlow.position.set(0, sp.h * 0.5 + 5e-3, 0);
+        mouthGlow.scale.set(sp.w * 0.82, 1, sp.d * 0.82);
+        root.add(mouthGlow);
         this.giftsContainer.add(root);
         this.giftBoxes.push({
           index: idx,
@@ -30804,7 +31076,10 @@
           sd,
           root,
           lidPivot,
+          creviceLip,
           innerCore,
+          mouthGlow,
+          mouthGlowMat,
           tissueGroup,
           tissueMat,
           unopenedBeacon,
@@ -30852,6 +31127,7 @@
       });
       this.sparkPoints = new Points(geo, this.sparkMat);
       this.sparkPoints.frustumCulled = false;
+      this.sparkPoints.renderOrder = 2;
       this.scene.add(this.sparkPoints);
     }
     _emitGiftSparks(worldPos) {
@@ -30899,6 +31175,7 @@
       const idx = this._pickGiftIndex(clientX, clientY, camera2);
       if (idx >= 0) {
         const gift = this.giftBoxes[idx];
+        if (gift.root.scale.x < 0.05) return false;
         gift.isOpen = true;
         gift.everOpened = true;
         gift.root.getWorldPosition(_tmpWorldPos);
@@ -30926,8 +31203,10 @@
         g.openAngle = 0;
         g.lidPivot.rotation.x = 0;
         g.root.scale.setScalar(1e-4);
+        g.creviceLip.visible = true;
         g.shadowMat.uniforms.uOpacity.value = 0;
         g.tissueMat.opacity = 0;
+        g.mouthGlowMat.opacity = 0;
       });
     }
     update(dt, elapsed, assembleTime, audioEnergy, treeMorphScatter, treeMorphHeart) {
@@ -30944,27 +31223,29 @@
       const flashLerp = Math.min(1, safeDt * 7.5);
       if (this.fireworksSystem && this.fireworksSystem.ambientFlashColor) {
         const fc = this.fireworksSystem.ambientFlashColor;
-        this._smoothFlash.r = MathUtils.lerp(this._smoothFlash.r, Math.min(1, Math.max(0, fc.r)), flashLerp);
-        this._smoothFlash.g = MathUtils.lerp(this._smoothFlash.g, Math.min(1, Math.max(0, fc.g)), flashLerp);
-        this._smoothFlash.b = MathUtils.lerp(this._smoothFlash.b, Math.min(1, Math.max(0, fc.b)), flashLerp);
+        this._smoothFlash.r = MathUtils.lerp(this._smoothFlash.r, Math.min(0.65, Math.max(0, fc.r)), flashLerp);
+        this._smoothFlash.g = MathUtils.lerp(this._smoothFlash.g, Math.min(0.65, Math.max(0, fc.g)), flashLerp);
+        this._smoothFlash.b = MathUtils.lerp(this._smoothFlash.b, Math.min(0.65, Math.max(0, fc.b)), flashLerp);
       } else {
         this._smoothFlash.multiplyScalar(Math.max(0, 1 - flashLerp));
       }
-      const burstLights = this.fireworksSystem && Array.isArray(this.fireworksSystem.burstLights) ? this.fireworksSystem.burstLights : null;
-      for (let i = 0; i < MAX_BURST_LIGHTS; i++) {
-        const dstCol = this._burstColArr[i];
-        const dstPos = this._burstPosArr[i];
-        const bl = burstLights && burstLights[i];
-        if (bl && bl.light && bl.age < bl.life && bl.life > 0 && bl.baseColor) {
-          const p = Math.min(1, Math.max(0, bl.age / bl.life));
-          const fade = Math.pow(1 - p, 1.85);
-          dstPos.copy(bl.light.position);
-          dstCol.r = MathUtils.lerp(dstCol.r, bl.baseColor.r * fade, Math.min(1, safeDt * 12));
-          dstCol.g = MathUtils.lerp(dstCol.g, bl.baseColor.g * fade, Math.min(1, safeDt * 12));
-          dstCol.b = MathUtils.lerp(dstCol.b, bl.baseColor.b * fade, Math.min(1, safeDt * 12));
-        } else {
-          const decay = Math.max(0, 1 - safeDt * 8);
-          dstCol.multiplyScalar(decay);
+      if (this.isPrincess) {
+        const burstLights = this.fireworksSystem && Array.isArray(this.fireworksSystem.burstLights) ? this.fireworksSystem.burstLights : null;
+        for (let i = 0; i < MAX_BURST_LIGHTS; i++) {
+          const dstCol = this._burstColArr[i];
+          const dstPos = this._burstPosArr[i];
+          const bl = burstLights && burstLights[i];
+          if (bl && bl.light && bl.age < bl.life && bl.life > 0 && bl.baseColor) {
+            const p = Math.min(1, Math.max(0, bl.age / bl.life));
+            const fade = Math.pow(1 - p, 1.85);
+            dstPos.copy(bl.light.position);
+            dstCol.r = MathUtils.lerp(dstCol.r, bl.baseColor.r * fade, Math.min(1, safeDt * 12));
+            dstCol.g = MathUtils.lerp(dstCol.g, bl.baseColor.g * fade, Math.min(1, safeDt * 12));
+            dstCol.b = MathUtils.lerp(dstCol.b, bl.baseColor.b * fade, Math.min(1, safeDt * 12));
+          } else {
+            const decay = Math.max(0, 1 - safeDt * 8);
+            dstCol.multiplyScalar(decay);
+          }
         }
       }
       const giftAppear = MathUtils.smoothstep(assembleTime, 7.6, 10) * (1 - treeMorphScatter) * (1 - treeMorphHeart);
@@ -30985,9 +31266,12 @@
         g.openAngle = MathUtils.lerp(g.openAngle, targetAng, Math.min(1, safeDt * 6.5));
         g.lidPivot.rotation.x = g.openAngle;
         const openFrac = Math.min(1, Math.max(0, -g.openAngle / 1.4));
+        g.creviceLip.visible = openFrac < 0.06;
         g.tissueMat.opacity = openFrac * 0.92;
         g.tissueGroup.visible = g.tissueMat.opacity > 0.02;
         g.tissueGroup.position.y = g.h * 0.5 - 0.04 + openFrac * 0.14;
+        g.mouthGlowMat.opacity = openFrac * (g.isOpen ? 0.42 : 0.22);
+        g.mouthGlow.visible = g.mouthGlowMat.opacity > 0.01;
         g.unopenedBeacon.rotation.y = elapsed * 2.2 + g.index;
         g.unopenedBeacon.position.y = g.h * 0.5 + 0.8 + Math.sin(elapsed * 3.2 + g.index) * 0.12;
         const targetBeaconOp = g.everOpened ? 0 : 0.68 + 0.24 * Math.sin(elapsed * 3.8 + g.index);
@@ -30999,7 +31283,7 @@
           Math.min(1, safeDt * 6)
         );
         g.ribbonMat.emissiveIntensity = isHovered ? 0.48 : !g.everOpened ? 0.26 : 0.18;
-        g.boxMat.emissiveIntensity = isHovered ? 0.16 : this.isPrincess ? 0.08 : 0.11;
+        g.boxMat.emissiveIntensity = isHovered ? 0.17 : this.isPrincess ? 0.09 : 0.12;
       });
       let anySpark = false;
       const COUNT = this.sparkAge.length;
@@ -31723,12 +32007,22 @@
         ], b.coatTop, pass, strokeShape);
       }
       const ruffColor = b.hasWhiteBib || b.breed === "white_cat" ? "#fffaf6" : b.coatTop;
-      const ruffScale = b.breed === "white_cat" || isGolden ? 1.15 : 0.92;
+      const ruffScale = b.breed === "white_cat" || isGolden ? 1.24 : 1;
       drawFluffPuffs(ctx, [
-        [torsoRx * 0.72, -4, 18 * ruffScale, 16 * ruffScale, 0.25],
-        [torsoRx * 0.78, 14, 20 * ruffScale, 17 * ruffScale, 0.15],
-        [torsoRx * 0.62, 28, 18 * ruffScale, 15 * ruffScale, -0.1]
+        [torsoRx * 0.72, -6, 19 * ruffScale, 17 * ruffScale, 0.25],
+        [torsoRx * 0.8, 14, 22 * ruffScale, 18 * ruffScale, 0.15],
+        [torsoRx * 0.62, 30, 19 * ruffScale, 16 * ruffScale, -0.1]
       ], ruffColor, pass, strokeShape);
+      const bellyFluffCol = b.hasWhiteBib ? "#fffaf4" : b.coatBot;
+      drawFluffPuffs(ctx, [
+        [-torsoRx * 0.34, torsoRy - 4, 20, 12, 0.08],
+        [torsoRx * 0.02, torsoRy - 2, 22, 13, 0],
+        [torsoRx * 0.34, torsoRy - 5, 19, 12, -0.1]
+      ], bellyFluffCol, pass, strokeShape);
+      drawFluffPuffs(ctx, [
+        [-torsoRx * 0.26, -torsoRy + 6, 18, 11, -0.18],
+        [torsoRx * 0.14, -torsoRy + 5, 17, 11, 0.12]
+      ], b.coatTop, pass, strokeShape);
       for (let li = 0; li < 2; li++) {
         const [lx, ly, lrot] = li === 0 ? p.br : p.fr;
         drawRoundedBean(ctx, lx, ly, legW, legLen, lrot);
@@ -31739,6 +32033,14 @@
             drawPawPads(ctx, lx + Math.sin(-lrot) * (legLen * 0.55), ly + Math.cos(lrot) * (legLen * 0.55), 0.72, lrot);
           }
         } else strokeShape();
+        if (b.breed === "white_cat" || isGolden) {
+          const cuffCol = b.breed === "white_cat" ? "#fffaf7" : "#fef3c7";
+          drawEllipse(ctx, lx, ly - legLen * 0.22, legW * 0.96, 8.5, lrot);
+          if (pass === "FILL") {
+            ctx.fillStyle = cuffCol;
+            ctx.fill();
+          } else strokeShape();
+        }
       }
       ctx.save();
       ctx.translate(p.headDx, p.headDy);
@@ -31794,12 +32096,12 @@
       } else strokeShape();
       const cheekTuftCol = b.hasWhiteBib && !isGolden ? "#fffaf5" : b.coatTop;
       for (const [tx, ty, tw, th, tr, col] of [
-        [-4, -headRy + 4, 18, 20, -0.18, b.coatTop],
-        [6, -headRy + 5, 14, 15, 0.22, b.coatTop],
-        [-headRx + 4, 8, 22, 20, -1.62, b.coatTop],
-        [-headRx + 8, 22, 18, 17, -1.92, cheekTuftCol],
-        [headRx - 4, 14, 18, 17, 1.48, cheekTuftCol],
-        [headRx - 8, 26, 16, 15, 1.82, cheekTuftCol]
+        [-5, -headRy + 4, 21, 24, -0.2, b.coatTop],
+        [7, -headRy + 5, 16, 18, 0.24, b.coatTop],
+        [-headRx + 4, 6, 25, 23, -1.62, b.coatTop],
+        [-headRx + 8, 22, 21, 20, -1.94, cheekTuftCol],
+        [headRx - 4, 13, 21, 20, 1.48, cheekTuftCol],
+        [headRx - 8, 27, 18, 17, 1.84, cheekTuftCol]
       ]) {
         drawFurTuft(ctx, tx, ty, tw, th, tr);
         if (pass === "FILL") {
@@ -32185,6 +32487,9 @@
       if (window.innerWidth < 800) return true;
       if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) return true;
     }
+    if (typeof navigator !== "undefined" && /Mobi|Android|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent)) {
+      return true;
+    }
     if (typeof document !== "undefined") {
       try {
         const probe = document.createElement("canvas");
@@ -32356,6 +32661,7 @@
       this.group = new Group();
       this.scene.add(this.group);
       this.pets = [];
+      this.petBillboards = [];
       this.hoveredPetIndex = -1;
       this.raycaster = new Raycaster();
       this.pointerNDC = new Vector2();
@@ -32402,8 +32708,9 @@
       this.bubbleDuration = 2.75;
     }
     _showSpeechBubble(pet, customText = null) {
-      const lines = customText ? [customText] : pet.spec.lines;
-      const text = lines[pet.lineCursor % lines.length];
+      const rawLines = customText ? [customText] : pet.spec.lines;
+      const lines = Array.isArray(rawLines) && rawLines.length > 0 ? rawLines : ["\u5723\u8BDE\u5FEB\u4E50~ \u2661"];
+      const text = String(lines[pet.lineCursor % lines.length]);
       pet.lineCursor++;
       const c = this.bubbleCanvas;
       const ctx = c.getContext("2d");
@@ -32491,7 +32798,8 @@
       this.group.add(this.ballGroup);
     }
     _buildFourStorybookPets() {
-      const petDialogue = SITE.petLines || [];
+      const petDialogue = SITE && Array.isArray(SITE.petLines) ? SITE.petLines : [];
+      const pickLines = (idx, fallback) => Array.isArray(petDialogue[idx]) && petDialogue[idx].length > 0 ? petDialogue[idx] : fallback;
       const specs = [
         {
           index: 0,
@@ -32501,9 +32809,9 @@
           size: 2.58,
           startAngle: 0.65,
           baseSpeed: 0.62,
-          laneR: 8.05,
-          wobble: 0.58,
-          lines: petDialogue[0] || ["\u5723\u8BDE\u5FEB\u4E50\u55B5~ \u2661", "\u4ECA\u5929\u4E5F\u8981\u5F00\u5FC3\u5440\u55B5\uFF01", "\u63A5\u4F4F\u597D\u8FD0\u6BDB\u7EBF\u7403\u55B5~"]
+          laneR: 8.2,
+          wobble: 0.54,
+          lines: pickLines(0, ["\u5723\u8BDE\u5FEB\u4E50\u55B5~ \u2661", "\u4ECA\u5929\u4E5F\u8981\u5F00\u5FC3\u5440\u55B5\uFF01", "\u63A5\u4F4F\u597D\u8FD0\u6BDB\u7EBF\u7403\u55B5~"])
         },
         {
           index: 1,
@@ -32515,7 +32823,7 @@
           baseSpeed: 0.6,
           laneR: 8.62,
           wobble: 0.52,
-          lines: petDialogue[1] || ["\u51AC\u65E5\u5B89\u6696\u6C6A\uFF01", "\u613F\u4F60\u4E00\u8DEF\u987A\u9042\u6C6A~", "\u661F\u9014\u751F\u82B1\u6C6A~"]
+          lines: pickLines(1, ["\u51AC\u65E5\u5B89\u6696\u6C6A\uFF01", "\u613F\u4F60\u4E00\u8DEF\u987A\u9042\u6C6A~", "\u661F\u9014\u751F\u82B1\u6C6A~"])
         },
         {
           index: 2,
@@ -32525,9 +32833,9 @@
           size: 2.6,
           startAngle: 2.05,
           baseSpeed: 0.64,
-          laneR: 7.9,
-          wobble: 0.62,
-          lines: petDialogue[2] || ["\u5E73\u5E73\u5B89\u5B89\u55B5\uFF01", "\u5C0F\u70E6\u607C\u90FD\u6E9C\u8D70\u55B5~", "\u597D\u8FD0\u8FDE\u8FDE\u55B5\uFF01"]
+          laneR: 8.12,
+          wobble: 0.56,
+          lines: pickLines(2, ["\u5E73\u5E73\u5B89\u5B89\u55B5\uFF01", "\u5C0F\u70E6\u607C\u90FD\u6E9C\u8D70\u55B5~", "\u597D\u8FD0\u8FDE\u8FDE\u55B5\uFF01"])
         },
         {
           index: 3,
@@ -32539,7 +32847,7 @@
           baseSpeed: 0.64,
           laneR: 8.52,
           wobble: 0.55,
-          lines: petDialogue[3] || ["\u5723\u8BDE\u559C\u60A6\u6C6A\uFF01", "\u8F6F\u7EF5\u7EF5\u7684\u597D\u8FD0\u6C6A~", "\u6447\u6447\u767D\u5C41\u80A1\u9001\u795D\u798F\u6C6A~"]
+          lines: pickLines(3, ["\u5723\u8BDE\u559C\u60A6\u6C6A\uFF01", "\u8F6F\u7EF5\u7EF5\u7684\u597D\u8FD0\u6C6A~", "\u6447\u6447\u767D\u5C41\u80A1\u9001\u795D\u798F\u6C6A~"])
         }
       ];
       for (const sp of specs) {
@@ -32572,6 +32880,7 @@
         billboard.userData.petIndex = sp.index;
         billboard.renderOrder = 5;
         root.add(billboard);
+        this.petBillboards.push(billboard);
         this.group.add(root);
         this.pets.push({
           spec: sp,
@@ -32691,18 +33000,27 @@
       }
     }
     handlePointerMove(clientX, clientY, camera2) {
+      const wasHovered = this.hoveredPetIndex !== -1;
+      if (!this.group.visible) {
+        if (wasHovered) {
+          this.hoveredPetIndex = -1;
+          document.body.style.cursor = "";
+        }
+        return false;
+      }
       this.pointerNDC.x = clientX / window.innerWidth * 2 - 1;
       this.pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
       this.raycaster.setFromCamera(this.pointerNDC, camera2);
-      const hits = this.raycaster.intersectObjects(this.group.children, true);
-      for (const h of hits) {
-        if (h.object.userData && h.object.userData.petIndex !== void 0) {
-          this.hoveredPetIndex = h.object.userData.petIndex;
-          document.body.style.cursor = "pointer";
-          return true;
-        }
+      const hits = this.raycaster.intersectObjects(this.petBillboards, false);
+      if (hits.length > 0 && hits[0].object.userData.petIndex !== void 0) {
+        this.hoveredPetIndex = hits[0].object.userData.petIndex;
+        document.body.style.cursor = "pointer";
+        return true;
       }
-      this.hoveredPetIndex = -1;
+      if (wasHovered) {
+        this.hoveredPetIndex = -1;
+        document.body.style.cursor = "";
+      }
       return false;
     }
     _triggerPetClickReaction(pet, duration = 2.25) {
@@ -32714,33 +33032,32 @@
       pet.glowBlend = 1;
     }
     handleClick(clientX, clientY, camera2) {
+      if (!this.group.visible) return false;
       this.pointerNDC.x = clientX / window.innerWidth * 2 - 1;
       this.pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
       this.raycaster.setFromCamera(this.pointerNDC, camera2);
-      const hits = this.raycaster.intersectObjects(this.group.children, true);
-      for (const h of hits) {
-        if (h.object.userData && h.object.userData.petIndex !== void 0) {
-          const pet = this.pets[h.object.userData.petIndex];
-          this._triggerPetClickReaction(pet, 2.25);
-          this._showSpeechBubble(pet);
-          const px2 = pet.root.position.x;
-          const pz2 = pet.root.position.z;
-          this._spawnComicFx(px2, this.lakeY, pz2, 0, 2);
-          this._spawnComicFx(px2, this.lakeY, pz2, 1, 3);
-          this._spawnComicFx(px2, this.lakeY, pz2, 2, 2);
-          this._spawnComicFx(px2, this.lakeY, pz2, 3, 1);
-          for (const other of this.pets) {
-            if (other === pet || other.happyBellyTimer > 0) continue;
-            const diff = Math.abs(Math.atan2(Math.sin(other.angle - pet.angle), Math.cos(other.angle - pet.angle)));
-            if (diff < 0.65) {
-              other.sympathyTimer = 0.48;
-              other.glowBlend = Math.max(other.glowBlend, 0.55);
-              this._spawnComicFx(other.root.position.x, this.lakeY, other.root.position.z, 3, 1);
-            }
+      const hits = this.raycaster.intersectObjects(this.petBillboards, false);
+      if (hits.length > 0 && hits[0].object.userData.petIndex !== void 0) {
+        const pet = this.pets[hits[0].object.userData.petIndex];
+        this._triggerPetClickReaction(pet, 2.25);
+        this._showSpeechBubble(pet);
+        const px2 = pet.root.position.x;
+        const pz2 = pet.root.position.z;
+        this._spawnComicFx(px2, this.lakeY, pz2, 0, 2);
+        this._spawnComicFx(px2, this.lakeY, pz2, 1, 4);
+        this._spawnComicFx(px2, this.lakeY, pz2, 2, 3);
+        this._spawnComicFx(px2, this.lakeY, pz2, 3, 1);
+        for (const other of this.pets) {
+          if (other === pet || other.happyBellyTimer > 0) continue;
+          const diff = Math.abs(Math.atan2(Math.sin(other.angle - pet.angle), Math.cos(other.angle - pet.angle)));
+          if (diff < 0.75) {
+            other.sympathyTimer = 0.5;
+            other.glowBlend = Math.max(other.glowBlend, 0.55);
+            this._spawnComicFx(other.root.position.x, this.lakeY, other.root.position.z, 3, 1);
           }
-          if (this.onPetClicked) this.onPetClicked(pet.spec.name, pet.spec.isCat);
-          return true;
         }
+        if (this.onPetClicked) this.onPetClicked(pet.spec.name, pet.spec.isCat);
+        return true;
       }
       return false;
     }
@@ -32753,7 +33070,10 @@
       this._showSpeechBubble(this.pets[3], SITE.finaleLine || "\u5723\u8BDE\u5FEB\u4E50\u55B5\u6C6A~ \u2661");
     }
     reset() {
-      this.hoveredPetIndex = -1;
+      if (this.hoveredPetIndex !== -1) {
+        this.hoveredPetIndex = -1;
+        document.body.style.cursor = "";
+      }
       this.pets.forEach((p, idx) => {
         p.angle = p.spec.startAngle;
         p.happyBellyTimer = 0;
@@ -32773,6 +33093,9 @@
         p.mat.uniforms.uWarmth.value = 0.35;
       });
       this.bubbleTimer = 0;
+      this.bubbleTargetPet = null;
+      this.bubbleMesh.position.y = -999;
+      this.bubbleMat.uniforms.uOpacity.value = 0;
       this.tussleActive = false;
       this.tussleTimer = 2.8;
     }
@@ -32822,7 +33145,10 @@
       const safeDt = Math.min(dt, 0.08);
       const lerpFast = Math.min(1, safeDt * 14);
       const lerpMed = Math.min(1, safeDt * 9);
-      const anyOtherIdle = this.pets.filter((pet) => pet.idleTimer > 0).length;
+      let idleCount = 0;
+      for (let k = 0; k < this.pets.length; k++) {
+        if (this.pets[k].idleTimer > 0) idleCount++;
+      }
       const heartBoost = MathUtils.clamp(morphHeart, 0, 1);
       for (let i = 0; i < this.pets.length; i++) {
         const p = this.pets[i];
@@ -32946,10 +33272,11 @@
           }
         } else {
           p.idleCooldown -= safeDt;
-          if (p.idleCooldown <= 0 && anyOtherIdle < 2 && !isHovered) {
+          if (p.idleCooldown <= 0 && idleCount < 2 && !isHovered) {
             p.idleTimer = 1.65 + Math.random() * 0.95;
             p.idleCooldown = 7.5 + Math.random() * 6;
             p.idleKind = Math.random() > 0.45 ? 0 : 1;
+            idleCount++;
           }
           const surge = 1 + 0.3 * Math.sin(elapsed * 1.85 + i * 1.7) + heartBoost * 0.14;
           p.angle += sp.baseSpeed * surge * safeDt;
@@ -32974,8 +33301,8 @@
         }
         if (p.sympathyTimer > 0) {
           p.sympathyTimer = Math.max(0, p.sympathyTimer - safeDt);
-          const su = 1 - p.sympathyTimer / 0.48;
-          extraHop = Math.max(extraHop, Math.sin(su * Math.PI) * 0.42);
+          const su = 1 - p.sympathyTimer / 0.5;
+          extraHop = Math.max(extraHop, Math.sin(su * Math.PI) * 0.45);
           targetRotZ += Math.sin(su * Math.PI * 2) * 0.06;
         }
         if (p.hoverBlend > 0.01) {
@@ -33394,63 +33721,97 @@
     stencil: false,
     preserveDrawingBuffer: false
   });
+  var initialPr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
+  renderer.setPixelRatio(initialPr);
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = isPrincess ? 1.12 : 1.15;
   container.appendChild(renderer.domElement);
+  function buildPrincessNocturnalEnv(pmremGenerator) {
+    const envScene = new Scene();
+    envScene.background = new Color(591898);
+    const cardGeo = new PlaneGeometry(1, 1);
+    const createdMats = [];
+    const addCard = (color, intensity, pos, scale) => {
+      const mat = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(intensity), side: DoubleSide });
+      createdMats.push(mat);
+      const mesh = new Mesh(cardGeo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.scale.set(scale[0], scale[1], 1);
+      mesh.lookAt(0, 0, 0);
+      envScene.add(mesh);
+    };
+    addCard(16769440, 3.2, [10, 14, 12], [6, 9]);
+    addCard(16765286, 2.4, [4, 16, -4], [5, 5]);
+    addCard(16773580, 2, [-6, 15, 6], [3.5, 4]);
+    addCard(16758741, 2.2, [-14, 6, 10], [7, 8]);
+    addCard(16761566, 2.5, [14, 10, -10], [6, 9]);
+    addCard(16752326, 1.5, [12, 2, 12], [5, 5]);
+    addCard(12116223, 2.6, [-10, 11, -16], [4, 11]);
+    addCard(14479103, 1.4, [-16, 12, -8], [3, 6]);
+    addCard(5386332, 0.9, [0, -10, 0], [24, 24]);
+    addCard(16766184, 0.85, [0, -8, 10], [10, 4]);
+    const envRT = pmremGenerator.fromScene(envScene, 0.04);
+    cardGeo.dispose();
+    createdMats.forEach((m) => m.dispose());
+    return envRT.texture;
+  }
   var pmrem = new PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   if (isPrincess) {
-    scene.environmentIntensity = 0.42;
+    scene.environment = buildPrincessNocturnalEnv(pmrem);
+    scene.environmentIntensity = 0.72;
+  } else {
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   }
   pmrem.dispose();
   var ambientLight = new AmbientLight(
     naturalNightSky ? 13162736 : isPrincess ? 16770800 : 16771314,
-    naturalNightSky ? 0.48 : isPrincess ? 0.44 : 0.62
+    naturalNightSky ? 0.48 : isPrincess ? 0.38 : 0.62
   );
   scene.add(ambientLight);
   if (isPrincess) {
-    const hemiLight = new HemisphereLight(16766699, 2364214, 0.48);
+    const hemiLight = new HemisphereLight(16766699, 2232884, 0.46);
     scene.add(hemiLight);
   }
   var spotGold = new SpotLight(
     naturalNightSky ? 16770216 : isPrincess ? 16767370 : 16765286,
-    naturalNightSky ? 400 : isPrincess ? 520 : 460
+    naturalNightSky ? 400 : isPrincess ? 440 : 460
   );
   spotGold.position.set(isPrincess ? 22 : 24, 34, isPrincess ? 26 : 28);
   spotGold.angle = isPrincess ? 0.54 : 0.58;
   spotGold.penumbra = isPrincess ? 0.72 : 0.65;
   scene.add(spotGold);
-  var spotCyan = new SpotLight(isPrincess ? 10216703 : 6809849, isPrincess ? 440 : 340);
-  spotCyan.position.set(isPrincess ? -24 : -28, 24, isPrincess ? -28 : -20);
+  var spotCyan = new SpotLight(isPrincess ? 11065599 : 6809849, isPrincess ? 380 : 340);
+  spotCyan.position.set(isPrincess ? -22 : -28, 24, isPrincess ? -30 : -20);
   spotCyan.angle = isPrincess ? 0.58 : 0.62;
-  spotCyan.penumbra = isPrincess ? 0.75 : 0.7;
+  spotCyan.penumbra = isPrincess ? 0.76 : 0.7;
   scene.add(spotCyan);
   var spotSakura = new SpotLight(
     naturalNightSky ? 11064575 : isPrincess ? 16758741 : 16731558,
-    naturalNightSky ? 260 : isPrincess ? 260 : 320
+    naturalNightSky ? 260 : isPrincess ? 220 : 320
   );
-  spotSakura.position.set(isPrincess ? -10 : 0, isPrincess ? 14 : 16, isPrincess ? 30 : 32);
+  spotSakura.position.set(isPrincess ? -12 : 0, isPrincess ? 13 : 16, isPrincess ? 30 : 32);
   spotSakura.angle = isPrincess ? 0.68 : 0.65;
   spotSakura.penumbra = isPrincess ? 0.85 : 0.75;
   scene.add(spotSakura);
   var pointLakeBounce = null;
   if (isPrincess) {
-    const spotRoseRim = new SpotLight(16759001, 460);
-    spotRoseRim.position.set(26, 24, -24);
+    const spotRoseRim = new SpotLight(16761566, 420);
+    spotRoseRim.position.set(26, 23, -24);
     spotRoseRim.angle = 0.54;
     spotRoseRim.penumbra = 0.78;
     spotRoseRim.target.position.set(0, 3.5, 0);
     scene.add(spotRoseRim);
     scene.add(spotRoseRim.target);
-    pointLakeBounce = new PointLight(16761565, 28, 34, 1.8);
+    pointLakeBounce = new PointLight(16761565, 26, 34, 1.8);
     pointLakeBounce.position.set(0, -9.2, 8);
     scene.add(pointLakeBounce);
   }
   var renderPass = new RenderPass(scene, camera);
+  var bloomW = isPrincess ? Math.max(1, Math.floor(window.innerWidth * 0.5)) : window.innerWidth;
+  var bloomH = isPrincess ? Math.max(1, Math.floor(window.innerHeight * 0.5)) : window.innerHeight;
   var bloomPass = new UnrealBloomPass(
-    new Vector2(window.innerWidth, window.innerHeight),
+    new Vector2(bloomW, bloomH),
     0.48,
     // strength
     0.42,
@@ -33459,14 +33820,14 @@
     // threshold
   );
   var composer = new EffectComposer(renderer);
-  composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, window.innerWidth < 800 ? 1.25 : 2));
+  composer.setPixelRatio(initialPr);
   composer.setSize(window.innerWidth, window.innerHeight);
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
   var vignettePass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
-      uStrength: { value: 0.26 }
+      uStrength: { value: isPrincess ? 0.22 : 0.26 }
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
@@ -33490,13 +33851,14 @@
   controls.enablePan = false;
   controls.minDistance = 18;
   controls.maxDistance = 88;
-  controls.maxPolarAngle = Math.PI * 0.6;
+  controls.maxPolarAngle = isPrincess ? Math.PI * 0.49 : Math.PI * 0.6;
   controls.minPolarAngle = Math.PI * 0.24;
   var audio = new RomanticAudioEngine();
-  var nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette });
+  var nightSky = new RomanticNightSky(scene, { skyPalette: SITE.skyPalette, pixelRatio: initialPr });
   var tree = new PinkParticleChristmasTree(scene, camera, audio, {
     colorful: !!SITE.colorful,
-    evergreen: !!SITE.evergreen
+    evergreen: !!SITE.evergreen,
+    pixelRatio: initialPr
   });
   if (SITE.evergreen || SITE.colorful) {
     bloomPass.strength = 0.2;
@@ -33504,7 +33866,7 @@
     tree.setGlowBoost(0.64);
   } else if (isPrincess) {
     bloomPass.strength = 0.3;
-    bloomPass.radius = 0.48;
+    bloomPass.radius = 0.5;
     bloomPass.threshold = 0.68;
     tree.setGlowBoost(0.5);
   } else {
@@ -33513,7 +33875,8 @@
     tree.setGlowBoost(0.52);
   }
   var fireworks = new PinkFireworksSystem(scene, audio, {
-    style: SITE.id === "princess" ? "disney" : "classic"
+    style: SITE.id === "princess" ? "disney" : "classic",
+    pixelRatio: initialPr
   });
   var calligraphy = new CalligraphyAndWandOverlay(wandCanvas, scene, camera, audio);
   var lakeAndGifts = new IceLakeAndGifts(
@@ -33551,8 +33914,8 @@
     if (isPrincess) {
       return {
         radius: isPortrait ? 63 : 49.5,
-        y: 1.65,
-        targetY: -1.75
+        y: 1.85,
+        targetY: -1.1
       };
     }
     return {
@@ -34002,6 +34365,7 @@
     btnSettings.classList.remove("active");
   });
   if (isPrincess && sliderBloom) {
+    sliderBloom.max = String(PRINCESS_BLOOM_CAP);
     sliderBloom.value = String(bloomPass.strength);
   }
   document.querySelectorAll(".theme-pill").forEach((btn) => {
@@ -34012,6 +34376,9 @@
       const nextBloom = isPrincess ? Math.min(theme.bloom, PRINCESS_BLOOM_CAP) : theme.bloom;
       bloomPass.strength = nextBloom;
       sliderBloom.value = nextBloom;
+      if (isPrincess) {
+        tree.setGlowBoost(Math.min(0.8, 0.38 + nextBloom * 0.4));
+      }
     });
   });
   sliderBloom.addEventListener("input", (e) => {
@@ -34152,11 +34519,18 @@
     renderer.setSize(w, h);
     composer.setPixelRatio(pr);
     composer.setSize(w, h);
-    bloomPass.resolution.set(w, h);
-    nightSky.onResize();
-    tree.onResize();
+    if (isPrincess) {
+      const bw = Math.max(1, Math.floor(w * 0.5));
+      const bh = Math.max(1, Math.floor(h * 0.5));
+      bloomPass.resolution.set(bw, bh);
+      bloomPass.setSize(bw, bh);
+    } else {
+      bloomPass.resolution.set(w, h);
+    }
+    nightSky.onResize(pr);
+    tree.onResize(pr);
     lakeAndGifts.onResize(w, h);
-    fireworks.onResize();
+    fireworks.onResize(pr);
     calligraphy.resize();
   }
   function scheduleCanvasSize() {
@@ -34375,7 +34749,7 @@
     }
     if (pointLakeBounce) {
       const energy = audioEnergy && Number.isFinite(audioEnergy.overall) ? audioEnergy.overall : 0;
-      pointLakeBounce.intensity = 28 * (0.94 + energy * 0.12);
+      pointLakeBounce.intensity = 26 * (0.94 + energy * 0.12);
     }
     nightSky.update(dt, elapsed, t);
     tree.update(dt, elapsed, t, audioEnergy);
